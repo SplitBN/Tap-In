@@ -83,8 +83,14 @@ export function SettingsPage() {
       {f.food && <>
         <div className="section-title">Food</div>
         <div className="list">
+          <Line label="Food database">
+            <div className="seg" style={{ width: 150 }} role="group" aria-label="Food database">
+              {([['il', 'Israel'], ['intl', 'World']] as const).map(([r, l]) => <button key={r} aria-pressed={s.foodRegion === r} onClick={() => set({ foodRegion: r })}>{l}</button>)}
+            </div>
+          </Line>
           <Toggle label="Adaptive maintenance" sub="Maintenance from your logs and weight trend. Off: formula only" on={f.adaptiveMaintenance !== false} onChange={feat('adaptiveMaintenance')} />
         </div>
+        <p className="faint t-13" style={{ margin: '8px 4px 0' }}>{s.foodRegion === 'il' ? 'Israeli foods and products first, Hebrew names.' : 'USDA foods first, English names. Hebrew searches still find Israeli foods.'}</p>
       </>}
 
       {f.gym && f.restTimer && <>

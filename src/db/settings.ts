@@ -1,6 +1,20 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { changed, db } from './db';
-import type { Settings } from './types';
+import type { FoodRegion, Settings } from './types';
+
+/** No region chosen yet: Israel for a Hebrew device or an Israeli time zone, else International. Not stored, so each
+ *  device keeps its own default until the user picks one (Settings → Food). */
+export function defaultFoodRegion(): FoodRegion {
+  try {
+    const langs = [...(navigator.languages ?? []), navigator.language].filter(Boolean);
+    if (langs.some((l) => /^(he|iw)\b/i.test(l))) return 'il';
+    if (/^Asia\/(Jerusalem|Tel_Aviv)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone ?? '')) return 'il';
+  } catch { /* no navigator (tests) */ }
+  return 'intl';
+}
+/** Stored settings + defaults, with the effective food region filled in. */
+const effective = (s: Partial<Settings> | undefined): Settings & { foodRegion: FoodRegion } =>
+  ({ ...DEFAULT_SETTINGS, ...s, foodRegion: s?.foodRegion ?? defaultFoodRegion(), features: { ...DEFAULT_SETTINGS.features, ...s?.features } });
 
 export const DEFAULT_SETTINGS: Settings = {
   id: 'settings',
@@ -26,18 +40,18 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
-export function useSettings(): Settings {
-  const s = useLiveQuery(() => db.settings.get('settings'), []);
-  return { ...DEFAULT_SETTINGS, ...s, features: { ...DEFAULT_SETTINGS.features, ...s?.features } };
+export function useSettings() {
+  return effective(useLiveQuery(() => db.settings.get('settings'), []));
 }
 
-export async function getSettings(): Promise<Settings> {
-  const s = await db.settings.get('settings');
-  return { ...DEFAULT_SETTINGS, ...s, features: { ...DEFAULT_SETTINGS.features, ...s?.features } };
+export async function getSettings() {
+  return effective(await db.settings.get('settings'));
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
-  const cur = await getSettings();
+  // stored record + patch only: the device-default food region is not written back until the user picks one
+  const stored = await db.settings.get('settings');
+  const cur: Settings = { ...DEFAULT_SETTINGS, ...stored, features: { ...DEFAULT_SETTINGS.features, ...stored?.features } };
   // settings sync too: stamp updatedAt and queue it like any other record
   const now = Date.now();
   await db.transaction('rw', db.settings, db.outbox, async () => {

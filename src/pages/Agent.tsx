@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { AskCard, RequestBlockCard } from '../components/AgentCards';
@@ -7,6 +7,7 @@ import { DisplayCard } from '../components/AgentChart';
 import { MemoryList } from '../components/AgentSettings';
 import { confirmDialog, notice } from '../components/Dialog';
 import { Icon } from '../components/Icon';
+import { RichText } from '../components/RichText';
 import { Sheet } from '../components/Sheet';
 import { VoiceCallButton } from '../components/VoiceCall';
 import { useSync } from '../lib/sync';
@@ -334,7 +335,7 @@ function ChatBody({ chat }: { chat: Chat }) {
             {chat.messages.map((m, i) => <Message key={i} m={m} chat={chat} results={results} onChange={focusComposer} />)}
           </AnimatePresence>
           {live.running && (live.text
-            ? <div className="bubble bot streaming" dir="auto"><Rich text={live.text} /><span className="caret" aria-hidden /></div>
+            ? <div className="bubble bot streaming" dir="auto"><RichText text={live.text} streaming /><span className="caret" aria-hidden /></div>
             : <motion.div className="typing" aria-label="Thinking" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={spring}><i /><i /><i /></motion.div>)}
           {chat.error && !live.running && <div className="chat-error" role="alert"><Icon name="info" size={16} stroke={2.2} /><span className="grow">{chat.error}</span></div>}
           {showRetry && <button className="btn chat-retry" onClick={() => runLoop(chat.id)}><Icon name="history" size={16} />Retry</button>}
@@ -355,11 +356,6 @@ function EmptyChat({ onPick }: { onPick: (t: string) => void }) {
       </div>
     </div>
   );
-}
-
-/** Minimal formatting: paragraphs, line breaks, **bold**. */
-function Rich({ text }: { text: string }) {
-  return <>{text.split(/(\*\*[^*]+\*\*)/g).map((s, i) => (s.startsWith('**') && s.endsWith('**') && s.length > 4 ? <b key={i}>{s.slice(2, -2)}</b> : <Fragment key={i}>{s}</Fragment>))}</>;
 }
 
 const bubbleIn = { initial: { opacity: 0, y: 10, scale: 0.96 }, animate: { opacity: 1, y: 0, scale: 1 }, transition: spring };
@@ -402,7 +398,7 @@ function Message({ m, chat, results, onChange }: { m: AIMessage; chat: Chat; res
   const chips = calls.filter((c) => !CARD.includes(c.name));
   return (
     <>
-      {m.text && <motion.div className="bubble bot" dir="auto" {...bubbleIn}><Rich text={m.text} /></motion.div>}
+      {m.text && <motion.div className="bubble bot" dir="auto" {...bubbleIn}><RichText text={m.text} /></motion.div>}
       {chips.length > 0 && <div className="tool-chips">{chips.map((c) => <ToolChip key={c.id} call={c} failed={isError(results.get(c.id))} />)}</div>}
       {calls.filter((c) => CARD.includes(c.name)).map((c) => <CardBlock key={c.id} call={c} chat={chat} result={results.get(c.id)} onChange={onChange} />)}
     </>

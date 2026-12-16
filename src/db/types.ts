@@ -119,6 +119,7 @@ export interface BodyweightEntry extends Base {
   note?: string;
 }
 
+export type FoodRegion = 'il' | 'intl';
 export interface Settings {
   id: 'settings';
   unit: Unit;
@@ -142,6 +143,9 @@ export interface Settings {
     journal?: boolean; // life-event journal (/journal, Calendar, chart overlays); undefined = on
     score?: boolean; // e1RM score column in the live set table; undefined = on
   };
+  /** Food database region: 'il' = Israeli foods first (Hebrew names), 'intl' = USDA first, English names.
+   *  Unset = device default (lib: defaultFoodRegion). */
+  foodRegion?: FoodRegion;
   /** Agent preferences. Changed only from Settings (agentPrefs.update is never offered to the agent). */
   agent?: AgentPrefs;
 }

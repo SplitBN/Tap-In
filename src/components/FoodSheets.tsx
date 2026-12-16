@@ -17,8 +17,7 @@ import { Sheet } from './Sheet';
 import { hasHebrew, unitLabel } from "../lib/units";
 import { plural } from '../lib/format';
 import { useSettings } from '../db/settings';
-import { downscaleImage } from '../lib/agent/image';
-import { openQuickChat } from '../lib/agent/quick';
+import { PhotoLogButton } from './PhotoLog';
 
 const baseUnit = (it: { unitBase?: 'g' | 'ml' }) => it.unitBase ?? 'g';
 
@@ -89,7 +88,8 @@ export function AddFoodSheet({ open, onClose, meal: meal0, date, initialTab = 's
   const frequent = useLiveQuery(() => (open ? frequentFor(meal) : Promise.resolve([])), [open, meal]) ?? [];
   const mine = useLiveQuery(() => db.foods.filter(alive).sortBy('name'), []) ?? [];
   const mealLabel = MEALS.find((m) => m.id === meal)!.label;
-  const agentOn = useSettings().features.agent !== false;
+  const settings = useSettings();
+  const agentOn = settings.features.agent !== false;
 
   useEffect(() => {
     let live = true;
@@ -98,8 +98,11 @@ export function AddFoodSheet({ open, onClose, meal: meal0, date, initialTab = 's
     return () => { live = false; };
   }, [dq]);
 
-  const english = !!dq.trim() && !/\p{Script=Hebrew}/u.test(dq);
-  const show = (it: FoodItem) => (english && it.alt ? { ...it, name: it.alt, alt: it.name } : it);
+  const intl = settings.foodRegion === 'intl';
+  // English names for an English query (or always, outside Israel); Hebrew units translated to match
+  const english = intl ? !/\p{Script=Hebrew}/u.test(dq) : !!dq.trim() && !/\p{Script=Hebrew}/u.test(dq);
+  // Israel: alt name for an English query. International: search already shows English names, so swap nothing back
+  const show = (it: FoodItem) => (!intl && english && it.alt ? { ...it, name: it.alt, alt: it.name } : it);
   const close = () => onClose();
 
   const lastUsed = useMemo(() => new Map(frequent.map((f) => [f.item.key, { grams: f.grams, qty: f.qty, unit: f.unit }])), [frequent]);
@@ -131,17 +134,9 @@ export function AddFoodSheet({ open, onClose, meal: meal0, date, initialTab = 's
         <div className="add-head">
           <MealPill meal={meal} onChange={setMeal} />
           {agentOn && (
-            <label className="icon-btn tint add-photo" aria-label={`Log ${mealLabel} from a photo`}>
+            <PhotoLogButton className="icon-btn tint add-photo" label={`Log ${mealLabel} from a photo`} meal={meal} date={date} onPicked={close}>
               <Icon name="camera" size={22} />
-              <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
-                const f = e.target.files?.[0]; e.target.value = '';
-                if (!f) return;
-                let img;
-                try { img = await downscaleImage(f); } catch { toast('Couldn’t read that photo'); return; }
-                close();
-                await openQuickChat([img, { type: 'text', text: `Log this to ${mealLabel.toLowerCase()} on ${date}.` }], { route: `/food?d=${date}`, date }, `food:${meal}:${date}`);
-              }} />
-            </label>
+            </PhotoLogButton>
           )}
         </div>
       )}
@@ -181,7 +176,8 @@ export function AddFoodSheet({ open, onClose, meal: meal0, date, initialTab = 's
             })}
             {!results && frequent.map((f) => (
               <FoodRow key={f.item.key} item={f.item} m={scale(f.item.per100, f.grams)}
-                amount={f.unit === 'g' || f.unit === 'ml' ? `${Math.round(f.qty)} ${f.unit}` : `${+f.qty.toFixed(2)} × ${f.unit.replace(/^1 /, '')}`}
+                amount={intl ? amountText(f.item, { grams: f.grams, qty: f.qty, unit: f.unit }, english) // Hebrew measures translated
+                  : f.unit === 'g' || f.unit === 'ml' ? `${Math.round(f.qty)} ${f.unit}` : `${+f.qty.toFixed(2)} × ${f.unit.replace(/^1 /, '')}`}
                 {...selProps(f.item, { grams: f.grams, qty: f.qty, unit: f.unit })}
                 onOpen={() => setPicked({ item: f.item, qty: f.qty, unit: f.unit })} />
             ))}

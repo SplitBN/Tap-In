@@ -238,16 +238,16 @@ export const notesDelete = defineCommand({ name: 'notes.delete', kind: 'action',
   input: z.object({ id: zId }), run: async ({ id }) => { await remove('notes', id); return { ok: true }; } });
 
 // ---------------- settings ----------------
-export const settingsGet = defineCommand({ name: 'settings.get', kind: 'query', description: 'App settings: units, effort mode, active plan, feature switches, default rests, weigh-in interval.',
+export const settingsGet = defineCommand({ name: 'settings.get', kind: 'query', description: 'App settings: units, effort mode, active plan, feature switches, default rests, weigh-in interval, foodRegion (il = Israeli foods first with Hebrew names, intl = USDA first with English names; the device default until the user picks one).',
   input: z.object({}), run: async () => getSettings() });
 const zFeatures = z.object({ gym: z.boolean(), food: z.boolean(), supplements: z.boolean(), survey: z.boolean(),
   restTimer: z.boolean(), effort: z.boolean(), warmups: z.boolean(), progression: z.boolean(), planWeek: z.boolean(), adaptiveMaintenance: z.boolean(), agent: z.boolean(), journal: z.boolean(), score: z.boolean() }).partial();
 export const settingsUpdate = defineCommand({ name: 'settings.update', kind: 'action',
   description: 'Change settings; only the fields you pass change. unit kg/lb (display unit, data stays in kg), effortMode rir/rpe, activePlanId (a plan id, or null to clear the active plan), ' +
-    'restCompoundSec / restIsolationSec (default rests, 15-600 s), weighInEveryDays (reminder interval), features: switch app sections on/off (merged into the current switches; gym, food, supplements, restTimer, effort = RIR/RPE column, warmups, survey = post-workout survey on the workout summary, progression = progression targets in the live workout instead of the last-session numbers, planWeek = "Week N" next to the active plan, adaptiveMaintenance = maintenance estimated from food logs + weight trend instead of the formula only, agent = the in-app AI assistant, journal = the life-event journal, score = the e1RM score column in the live set table). Returns all settings.',
+    'restCompoundSec / restIsolationSec (default rests, 15-600 s), weighInEveryDays (reminder interval), features: switch app sections on/off (merged into the current switches; gym, food, supplements, restTimer, effort = RIR/RPE column, warmups, survey = post-workout survey on the workout summary, progression = progression targets in the live workout instead of the last-session numbers, planWeek = "Week N" next to the active plan, adaptiveMaintenance = maintenance estimated from food logs + weight trend instead of the formula only, agent = the in-app AI assistant, journal = the life-event journal, score = the e1RM score column in the live set table), foodRegion: food database region for search, ranking and food names (il = Israeli MoH/products first, Hebrew names; intl = USDA first, Israeli items after equally good matches and shown by their English name; Hebrew queries search Israeli foods either way). Returns all settings.',
   input: z.object({ unit: z.enum(['kg', 'lb']).optional(), effortMode: z.enum(['rir', 'rpe']).optional(), activePlanId: zId.nullable().optional(),
     restCompoundSec: z.number().int().min(15).max(600).optional(), restIsolationSec: z.number().int().min(15).max(600).optional(),
-    weighInEveryDays: z.number().int().min(1).max(30).optional(), features: zFeatures.optional() }),
+    weighInEveryDays: z.number().int().min(1).max(30).optional(), features: zFeatures.optional(), foodRegion: z.enum(['il', 'intl']).optional() }),
   run: async ({ features, activePlanId, ...p }) => {
     const s = await getSettings();
     const patch: Partial<Settings> = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));

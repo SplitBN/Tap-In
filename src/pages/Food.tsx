@@ -7,6 +7,8 @@ import { toast } from '../components/Toast';
 import { ImportHint } from '../components/ImportHint';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
+import { PhotoLogButton } from '../components/PhotoLog';
+import { useSettings } from '../db/settings';
 import { entriesDeleteMany } from '../api/food';
 import { DayStatusChip, MorningCheck } from '../components/DayStatus';
 import { recordsRestore } from '../api/body';
@@ -43,6 +45,7 @@ export function FoodPage() {
   const [adding, setAdding] = useState<{ meal: Meal; tab: Tab } | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [menu, setMenu] = useState(false);
+  const agentOn = useSettings().features.agent !== false;
   const [recipe, setRecipe] = useState(false);
   const [editing, setEditing] = useState<FoodEntry | null>(null);
   const byMeal = (m: Meal) => entries.filter((e) => e.meal === m);
@@ -157,9 +160,14 @@ export function FoodPage() {
 
       <Sheet open={shortcuts} onClose={() => setShortcuts(false)} title="Log food">
         <div className="am">
-          <div className="tile-pair">
+          <div className={'tile-pair' + (agentOn ? ' trio' : '')}>
             <button className="tile pressable" onClick={() => log('search')}><Icon name="search" size={22} /><span>Search</span></button>
             <button className="tile pressable" onClick={() => log('scan')}><Icon name="barcode" size={22} /><span>Scan</span></button>
+            {agentOn && (
+              <PhotoLogButton className="tile pressable" label="Log food from a photo" meal={mealNow} date={date} onPicked={() => setShortcuts(false)}>
+                <Icon name="camera" size={22} /><span>Photo</span>
+              </PhotoLogButton>
+            )}
           </div>
           <div className="group">
             <button className="am-row pressable" onClick={() => log('quick')}><Icon name="bolt" /><span className="grow">Quick add<span className="am-sub">Calories and macros only</span></span></button>

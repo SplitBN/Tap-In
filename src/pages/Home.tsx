@@ -24,6 +24,8 @@ import { useToday } from '../lib/today';
 import { workingSetCount } from '../lib/workoutStats';
 import { useChats } from '../lib/agent/chats';
 import { MorningCheck } from '../components/DayStatus';
+import { PhotoLogButton } from '../components/PhotoLog';
+import { mealNow } from '../lib/meals';
 import { journalList } from '../api/journal';
 import { JournalSheet, journalRange } from './Journal';
 
@@ -238,9 +240,17 @@ function FoodWidget() {
   const nav = useNavigate();
   const today = useToday();
   const { goal, total, entries } = useDay(today);
+  const agentOn = useSettings().features.agent !== false;
   return (
     <Widget role="food" icon="food" title="Food" wide onOpen={() => nav('/food')}
-      action={<button className="icon-btn sm tint" aria-label="Log food" onClick={() => nav('/food')}><Icon name="plus" size={18} /></button>}>
+      action={<>
+        {agentOn && (
+          <PhotoLogButton className="icon-btn sm tint photo-btn" label="Log food from a photo" meal={mealNow} date={today}>
+            <Icon name="camera" size={18} />
+          </PhotoLogButton>
+        )}
+        <button className="icon-btn sm tint" aria-label="Log food" onClick={() => nav('/food')}><Icon name="plus" size={18} /></button>
+      </>}>
       {goal ? <Summary total={total} goal={goal} compact /> : (
         <button className="row pressable plain widget-cta" onClick={() => nav('/nutrition')}>
           <span className="grow">{entries.length ? `${Math.round(total.kcal).toLocaleString()} kcal logged · set a goal` : 'Set your goals'}</span>

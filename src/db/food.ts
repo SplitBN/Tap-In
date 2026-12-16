@@ -1,7 +1,8 @@
 import { alive, db, newRecord, save } from './db';
 import type { Food, FoodEntry, Macros, Meal, NutritionGoal, Portion } from './types';
 import { scale } from '../lib/nutrition';
-import { bundledItems, rankFoods } from '../lib/foodRank';
+import { bundledItems, localizeItem, rankFoods } from '../lib/foodRank';
+import { getSettings } from './settings';
 
 /** Unified view of anything you can log: bundled databases and your own/scanned foods. */
 export interface FoodItem {
@@ -42,8 +43,15 @@ export function loadFoods(): Promise<Bundled> {
 
 export const foodToItem = (f: Food): FoodItem => ({ key: f.id, source: f.source, name: f.name, brand: f.brand, barcode: f.barcode, per100: f.per100, portions: f.portions, unitBase: f.unitBase });
 
+/** The user's food database region (Settings → Food): decides ranking and which name Israeli items show. */
+const foodRegion = async () => (await getSettings()).foodRegion;
+
 export async function getItem(key: string): Promise<FoodItem | undefined> {
-  if (/^(usda|moh|il):/.test(key)) return (await loadFoods()).byKey.get(key);
+  if (/^(usda|moh|il):/.test(key)) {
+    const [{ byKey }, region] = await Promise.all([loadFoods(), foodRegion()]);
+    const it = byKey.get(key);
+    return it && localizeItem(it, region);
+  }
   const f = await db.foods.get(key);
   return f && alive(f) ? foodToItem(f) : undefined;
 }
@@ -63,8 +71,8 @@ export async function foodUsage() {
 /** Forgiving search (typos, any order, Hebrew/English, mixed-language queries) — see lib/foodRank.ts. */
 export async function searchFoods(q: string, limit = 60): Promise<FoodItem[]> {
   const mine = (await db.foods.filter(alive).toArray()).map(foodToItem);
-  const [{ items }, usage] = await Promise.all([loadFoods(), foodUsage()]);
-  return rankFoods(q, mine, items, usage, limit);
+  const [{ items }, usage, region] = await Promise.all([loadFoods(), foodUsage(), foodRegion()]);
+  return rankFoods(q, mine, items, usage, limit, region);
 }
 
 /** Most recently logged distinct foods. */
@@ -104,8 +112,9 @@ function knownName(code: string): Partial<Food> | undefined {
 export async function lookupBarcode(code: string): Promise<{ food?: Food; status: 'local' | 'found' | 'incomplete' | 'missing' | 'offline'; draft?: Partial<Food> }> {
   const local = await db.foods.where('barcode').equals(code).filter(alive).first();
   if (local) return { food: local, status: 'local' };
-  const il = (await loadFoods()).byBarcode.get(code); // bundled Israeli products: instant and offline
-  if (il) {
+  const raw = (await loadFoods()).byBarcode.get(code); // bundled Israeli products: instant and offline
+  if (raw) {
+    const il = localizeItem(raw, await foodRegion());
     const food = await save('foods', newRecord({ source: 'off' as const, name: il.name, brand: il.brand, barcode: code, per100: il.per100, portions: il.portions }));
     return { food, status: 'found' };
   }

@@ -13,7 +13,7 @@ const round100 = (m: z.output<typeof zMacros>, fiber = 0): Macros => ({ kcal: r1
 const item = (it: Awaited<ReturnType<typeof getItem>>) => it && ({ key: it.key, source: it.source, name: it.name, alt: it.alt, brand: it.brand, per100: it.per100, unitBase: it.unitBase ?? 'g', portions: it.portions });
 
 export const foodsSearch = defineCommand({ name: 'foods.search', kind: 'query',
-  description: 'Search foods (Hebrew or English, typo-tolerant): your own foods and recipes, Israeli MoH and Israeli products, then USDA. Ranked by match then by how often you log it. Nutrition is per 100 g (or 100 ml). key is what you pass to entries.log / recipes.',
+  description: 'Search foods (Hebrew or English, typo-tolerant): your own foods and recipes first, then the bundled databases in the order of the user\'s foodRegion setting (il: Israeli MoH + Israeli products, then USDA; intl: USDA, then Israeli items under their English name). A Hebrew query searches Israeli foods only. Ranked by match then by how often you log it. Nutrition is per 100 g (or 100 ml). key is what you pass to entries.log / recipes.',
   input: z.object({ query: z.string(), limit: z.number().int().min(1).max(60).default(15) }),
   run: async ({ query, limit }) => (await searchFoods(query, limit)).map(item) });
 export const foodsGet = defineCommand({ name: 'foods.get', kind: 'query', description: 'One food by key (with portions/units and per-100 g nutrition).',
