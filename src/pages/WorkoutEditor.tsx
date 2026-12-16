@@ -18,8 +18,7 @@ import { itemsAdd, itemsRemove, itemsReorder, itemsReplace, itemsRestore, itemsS
 import { plural } from '../lib/format';
 import { toast } from '../components/Toast';
 import { NameSheet } from './Plans';
-import { MuscleVolumeSection } from '../components/MuscleVolume';
-import { muscleRows, plannedSetsByMuscle } from '../lib/workoutStats';
+import { MuscleBiasCard } from '../components/MuscleRadar';
 import { ExerciseInfo, moveItem } from './Session';
 
 /** Workout editor: large title + ⋯, the exercises as grouped rows with photos (tap = the exercise sheet), text links below. */
@@ -98,7 +97,7 @@ export function WorkoutEditorPage() {
             })}
           </div>
         </SortableList>
-        <MuscleVolumeSection rows={muscleRows(plannedSetsByMuscle(items, exMap))} note="Planned working sets" />
+        <div style={{ marginTop: 16 }}><MuscleBiasCard query={{ workoutId: workout.id }} note="Planned working sets" /></div>
       </>) : (
         <div className="group empty compact">
           <Icon name="dumbbell" size={36} />

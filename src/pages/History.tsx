@@ -20,6 +20,9 @@ import { exercisesFamily } from '../api/gym';
 import { groupOf } from '../lib/variants';
 import { ExerciseInfo } from './Session';
 import { RepeatRows, SaveAsWorkoutSheet, useRepeatWorkout } from '../components/RepeatWorkout';
+import { ExThumb } from '../components/ExThumb';
+import { DateChip, InfoButton, MiniStat, PrBadge, StatTile, TileRow } from '../components/StatKit';
+import { weekStartMs } from '../lib/series';
 
 /** Volume in the display unit, rounded, with thousands separators ("8,450 kg"). */
 export const fmtVolume = (kg: number, unit: Unit) => `${Math.round(fromKg(kg, unit)).toLocaleString()} ${unit}`;
@@ -28,6 +31,8 @@ export function HistoryPage() {
   const settings = useSettings();
   const nav = useNavigate();
   const rows = useLiveQuery(() => run(progressSessions, { limit: 200 }), []);
+  const exIds = [...new Set((rows ?? []).flatMap((s) => s.exerciseIds.slice(0, 5)))].join('|');
+  const exMap = useLiveQuery(async () => Object.fromEntries((await db.exercises.bulkGet(exIds ? exIds.split('|') : [])).filter(Boolean).map((e) => [e!.id, e!])), [exIds]) ?? {};
   const [menuFor, setMenuFor] = useState<{ id: string; name: string } | null>(null);
   const [saveAs, setSaveAs] = useState<{ id: string; name: string } | null>(null);
   const repeat = useRepeatWorkout();
@@ -39,22 +44,40 @@ export function HistoryPage() {
         <button className="icon-btn" aria-label="Stats" onClick={() => nav('/stats')}><Icon name="chart" size={20} /></button>
       </header>
       {!rows ? null : rows.length ? (
-        <div className="list">
-          {rows.map((s) => (
-            <div key={s.id} className="list-item hist-row">
-            <Link to={`/session/${s.id}`} className="hist-link pressable">
-              <span className="grow">
-                <span className="title">{s.name}</span>
-                <span className="sub num" style={{ display: 'block' }}>
-                  {relDay(keyToDate(s.date).getTime())} · {s.minutes} min · {plural(s.workingSets, 'set', 'sets')}{s.volumeKg > 0 ? ` · ${fmtVolume(s.volumeKg, settings.unit)}` : ''}
-                </span>
-              </span>
-              {s.prs > 0 && <span className="badge good num" aria-label={`${plural(s.prs, 'personal record', 'personal records')}`}><Icon name="flag" size={12} /> {s.prs}</span>}
-            </Link>
-            <button className="icon-btn sm hist-more" aria-label={`${s.name}, ${relDay(keyToDate(s.date).getTime())}: options`} aria-haspopup="dialog" onClick={() => setMenuFor({ id: s.id, name: s.name })}>
-              <Icon name="more" size={20} stroke={3} />
-            </button>
-            </div>
+        <div className="hs-list">
+          {weekGroups(rows).map(([ws, list]) => (
+            <section key={ws} className="hs-list" aria-label={weekLabel(ws)}>
+              <h2 className="hs-week"><span>{weekLabel(ws)}</span><span className="num">{plural(list.length, 'workout', 'workouts')} · {plural(list.reduce((a, s) => a + s.workingSets, 0), 'set', 'sets')}</span></h2>
+              {list.map((s) => {
+                const d = keyToDate(s.date);
+                const when = relDay(d.getTime());
+                return (
+                  <div key={s.id} className="hs-card">
+                    <Link to={`/session/${s.id}`} className="hs-link pressable"
+                      aria-label={`${s.name}, ${when}: ${s.minutes} minutes, ${plural(s.workingSets, 'set', 'sets')}${s.volumeKg > 0 ? `, ${fmtVolume(s.volumeKg, settings.unit)}` : ''}${s.prs ? `, ${plural(s.prs, 'personal record', 'personal records')}` : ''}`}>
+                      <DateChip date={d} today={s.date === dateKey()} />
+                      <span className="hs-main" aria-hidden>
+                        <span className="hs-title"><span className="hs-name grow">{s.name}</span><PrBadge n={s.prs} /></span>
+                        <span className="hs-stats">
+                          <MiniStat icon="timer">{s.minutes}<span className="faint"> min</span></MiniStat>
+                          <MiniStat icon="layers">{s.workingSets}<span className="faint"> sets</span></MiniStat>
+                          {s.volumeKg > 0 && <MiniStat icon="chart">{Math.round(fromKg(s.volumeKg, settings.unit)).toLocaleString()}<span className="faint"> {settings.unit}</span></MiniStat>}
+                        </span>
+                        {s.exerciseIds.length > 0 && (
+                          <span className="thumb-pill">
+                            {s.exerciseIds.slice(0, 5).map((id, i) => <ExThumb key={i} ex={exMap[id]} size="sm" />)}
+                            {s.exerciseIds.length > 5 && <span className="thumb-more num">+{s.exerciseIds.length - 5}</span>}
+                          </span>
+                        )}
+                      </span>
+                    </Link>
+                    <button className="icon-btn sm hs-more" aria-label={`${s.name}, ${when}: options`} aria-haspopup="dialog" onClick={() => setMenuFor({ id: s.id, name: s.name })}>
+                      <Icon name="more" size={20} stroke={3} />
+                    </button>
+                  </div>
+                );
+              })}
+            </section>
           ))}
         </div>
       ) : <div className="empty"><Icon name="history" size={40} /><h3>No workouts yet</h3><p>Finished workouts land here.</p><Link to="/" className="btn primary"><Icon name="play" size={18} /> Start a workout</Link><ImportHint from="Alpha Progression" /></div>}
@@ -69,6 +92,22 @@ export function HistoryPage() {
       <SaveAsWorkoutSheet open={!!saveAs} sessionId={saveAs?.id ?? ''} sessionName={saveAs?.name ?? ''} onClose={() => setSaveAs(null)} />
     </div>
   );
+}
+
+/** Sessions (newest first) grouped by Monday-start week. */
+function weekGroups<T extends { date: string }>(rows: T[]) {
+  const out: [number, T[]][] = [];
+  for (const r of rows) {
+    const ws = weekStartMs(keyToDate(r.date).getTime());
+    if (out.at(-1)?.[0] === ws) out.at(-1)![1].push(r); else out.push([ws, [r]]);
+  }
+  return out;
+}
+function weekLabel(ws: number) {
+  const cur = weekStartMs(Date.now());
+  if (ws === cur) return 'This week';
+  if (ws === weekStartMs(cur - 1)) return 'Last week';
+  return `Week of ${new Date(ws).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
 
 type Range = '3M' | '1Y' | 'All';
@@ -131,43 +170,48 @@ export function ExerciseHistoryPage() {
           ))}
         </div>
       )}
-      <div className="row card" style={{ marginBottom: 12 }}>
+      <div className="row" style={{ gap: 12, marginBottom: 12 }}>
         <ExerciseThumb ex={ex} size={56} />
-        <div className="grow">
-          <div className="num w-7 t-20">{plural(data.totalSessions, 'session', 'sessions')}</div>
-          <div className="muted" style={{ fontSize: '0.8125rem' }}>{data.firstDate ? `${shortDate(data.firstDate)} – ${shortDate(data.lastDate!)}` : 'Not done yet'}</div>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <TileRow label="Overview">
+            <StatTile icon="history" label="Sessions" value={data.totalSessions} />
+            <StatTile icon="calendar" label="Since" value={data.firstDate ? shortDate(data.firstDate) : '–'} />
+          </TileRow>
         </div>
       </div>
 
       {data.totalSessions > 0 && (
         <>
-          <h2 className="section-title">All-time records</h2>
-          <div className="card rec-card">
-            <div className="rec-grid">
-              {rec.bestE1rm && <RecTile label="Est. 1RM" value={`${rec.bestE1rm.lowerBound ? '≥' : rec.bestE1rm.reliable ? '' : '≈'}${fmtWeight(rec.bestE1rm.kg, u)}`}
-                sub={`${loadText(lt, rec.bestE1rm.loadKg, u)} × ${rec.bestE1rm.reps} · ${shortDate(rec.bestE1rm.date)}`} to={`/session/${rec.bestE1rm.sessionId}`} />}
-              {rec.heaviest && (lt !== 'bodyweight' || everAdded) && <RecTile label={lt === 'assisted' ? 'Least assistance' : lt === 'bodyweight' ? 'Most added' : 'Heaviest'}
-                value={lt === 'weighted' ? fmtWeight(rec.heaviest.loadKg, u) : loadText(lt, rec.heaviest.loadKg, u)} sub={`× ${rec.heaviest.reps} · ${shortDate(rec.heaviest.date)}`} to={`/session/${rec.heaviest.sessionId}`} />}
-              {rec.mostReps && <RecTile label="Most reps" value={`${rec.mostReps.reps}`} sub={`${loadText(lt, rec.mostReps.loadKg, u)} · ${shortDate(rec.mostReps.date)}`} to={`/session/${rec.mostReps.sessionId}`} />}
-              {rec.bestVolume && <RecTile label="Best volume" value={fmtVolume(rec.bestVolume.kg, u)} sub={shortDate(rec.bestVolume.date)} to={`/session/${rec.bestVolume.sessionId}`} />}
-            </div>
-            {rec.repRecords.length > 1 && (
-              <>
-                <div className="rec-sub">Rep records</div>
-                <div className="rec-reps">
-                  {rec.repRecords.slice(0, 6).map((r) => (
-                    <Link key={r.loadKg} to={`/session/${r.sessionId}`} className="rec-rep pressable">
-                      <span className="num">{loadText(lt, r.loadKg, u)}</span><b className="num">× {r.reps}</b><span className="faint">{shortDate(r.date)}</span>
-                    </Link>
-                  ))}
-                </div>
-              </>
-            )}
+          <h2 className="section-title">Records</h2>
+          <div className="rk-grid">
+            {rec.bestE1rm && <RecTile icon="medal" tone="gold" label="Est. 1RM" value={`${rec.bestE1rm.lowerBound ? '≥' : rec.bestE1rm.reliable ? '' : '≈'}${fmtWeight(rec.bestE1rm.kg, u, false)}`} unit={u}
+              sub={`${loadText(lt, rec.bestE1rm.loadKg, u)} × ${rec.bestE1rm.reps} · ${shortDate(rec.bestE1rm.date)}`} to={`/session/${rec.bestE1rm.sessionId}`} />}
+            {rec.heaviest && (lt !== 'bodyweight' || everAdded) && <RecTile icon="dumbbell" label={lt === 'assisted' ? 'Least assist' : lt === 'bodyweight' ? 'Most added' : 'Heaviest'}
+              value={lt === 'weighted' ? fmtWeight(rec.heaviest.loadKg, u, false) : loadText(lt, rec.heaviest.loadKg, u)} unit={lt === 'weighted' ? u : undefined} sub={`× ${rec.heaviest.reps} · ${shortDate(rec.heaviest.date)}`} to={`/session/${rec.heaviest.sessionId}`} />}
+            {rec.mostReps && <RecTile icon="bolt" label="Most reps" value={`${rec.mostReps.reps}`} sub={`${loadText(lt, rec.mostReps.loadKg, u)} · ${shortDate(rec.mostReps.date)}`} to={`/session/${rec.mostReps.sessionId}`} />}
+            {rec.bestVolume && <RecTile icon="layers" label="Best volume" value={Math.round(fromKg(rec.bestVolume.kg, u)).toLocaleString()} unit={u} sub={shortDate(rec.bestVolume.date)} to={`/session/${rec.bestVolume.sessionId}`} />}
           </div>
+          {rec.repRecords.length > 1 && (<>
+            <h3 className="rec-sub" aria-hidden>Rep records</h3>
+            <div className="rk-reps" role="list" aria-label="Rep records: most reps at each load">
+              {rec.repRecords.slice(0, 8).map((r) => (
+                <Link key={r.loadKg} role="listitem" to={`/session/${r.sessionId}`} className="rk-rep pressable" aria-label={`${loadText(lt, r.loadKg, u)} for ${r.reps} reps, ${shortDate(r.date)}`}>
+                  <span className="num" aria-hidden>{loadText(lt, r.loadKg, u)}</span><b className="num" aria-hidden>× {r.reps}</b><span className="num" aria-hidden>{shortDate(r.date)}</span>
+                </Link>
+              ))}
+            </div>
+          </>)}
 
-          <h2 className="section-title" style={{ marginTop: 22 }}>Progress</h2>
+          <div className="row" style={{ margin: '22px 4px 8px' }}>
+            <h2 className="section-title grow" style={{ margin: 0 }}>Progress</h2>
+            <InfoButton title="How progress is estimated">
+              <p><b>e1RM</b> = estimated one-rep max (Wathen equation on reps to failure = reps + RIR; LeSuer et al. 1997).</p>
+              <p><b>e10RM</b> = the weight for 10 reps to failure from the same equation (≈ 74% of e1RM).</p>
+              <p><b>Hollow dots and ≥:</b> no effort logged, so reps alone (a lower bound). <b>Dim dots and ≈:</b> more than {RELIABLE_MAX_RTF} reps to failure, where estimates are less accurate (Reynolds et al. 2006).</p>
+              <p>No line is drawn across breaks longer than 6 weeks.</p>
+            </InfoButton>
+          </div>
           <ExerciseMetrics exerciseId={id!} family={combined && !!variants} loadType={lt} unit={u} effort={effort} />
-          <p className="faint chart-foot">e1RM = estimated one-rep max (Wathen equation on reps to failure = reps + RIR; LeSuer et al. 1997). e10RM = the weight for 10 reps to failure from the same equation (≈ 74% of e1RM). Hollow dots and ≥: no effort logged, so reps alone (a lower bound). Dim dots and ≈: more than {RELIABLE_MAX_RTF} reps to failure, where estimates are less accurate (Reynolds et al. 2006). No line is drawn across breaks longer than 6 weeks.</p>
         </>
       )}
 
@@ -177,27 +221,34 @@ export function ExerciseHistoryPage() {
           {(['3M', '1Y', 'All'] as Range[]).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>)}
         </div>
       </div>
-      <div className="stack">
-        {newestFirst.map((r) => (
-          <Link key={r.sessionId} to={`/session/${r.sessionId}`} className="card pressable" style={{ color: 'inherit', textDecoration: 'none' }}>
-            <div className="row" style={{ marginBottom: 4 }}>
-              <span className="grow" style={{ fontWeight: 600 }}>{keyToDate(r.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: r.date.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' })}</span>
-              {r.prCount > 0 && <span className="badge good num" aria-label={`${plural(r.prCount, 'personal record', 'personal records')}`}><Icon name="flag" size={12} /> PR{r.prCount > 1 ? ` ×${r.prCount}` : ''}</span>}
-              {r.bestSet?.e1rmKg && <span className="badge accent num" title="Estimated one-rep max">Est. 1RM {r.bestSet.e1rmLowerBound ? '≥' : r.bestSet.e1rmReliable ? '' : '≈'}{fmtWeight(r.bestSet.e1rmKg, u)}</span>}
-            </div>
-            {combined && <div className="faint" style={{ fontSize: '0.8125rem', marginBottom: 2 }}>{r.exerciseIds.map(variantName).filter(Boolean).join(' + ')}</div>}
-            <div className="num muted sess-meta">
-              {plural(r.workingSets, 'set', 'sets')}{r.volumeKg > 0 ? ` · ${fmtVolume(r.volumeKg, u)}` : ''}{r.bestSet ? ` · best ${loadText(lt, r.bestSet.loadKg, u)} × ${r.bestSet.reps}` : ''}
-            </div>
-            <div className="stack" style={{ gap: 2 }}>
-              {r.sets.map((l) => (
-                <div key={l.id} className="num faint" style={{ fontSize: '0.875rem' }}>
-                  {l.kind === 'warmup' ? 'Warm-up' : l.kind === 'drop' ? <><span aria-hidden>↳ </span>Drop set</> : `Set ${l.setNo}`}{l.side !== 'both' ? ` (${l.side})` : ''} · {setText(l, u, settings.effortMode)}{l.e1rm && <span title="Estimated one-rep max"> · e1RM {l.e1rm.lowerBound ? '≥' : l.e1rm.reliable ? '' : '≈'}{fmtWeight(l.e1rm.kg, u, false)}</span>}
-                </div>
-              ))}
-            </div>
-          </Link>
-        ))}
+      <div className="stack" style={{ gap: 8 }}>
+        {newestFirst.map((r) => {
+          const best = r.sets.reduce<(typeof r.sets)[number] | null>((m, l) => (l.e1rm && (!m?.e1rm || l.e1rm.kg > m.e1rm.kg) ? l : m), null);
+          const d = keyToDate(r.date);
+          return (
+            <Link key={r.sessionId} to={`/session/${r.sessionId}`} className="card xs-card pressable"
+              aria-label={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}: ${plural(r.workingSets, 'set', 'sets')}${r.bestSet ? `, best ${loadText(lt, r.bestSet.loadKg, u)} × ${r.bestSet.reps}` : ''}${r.prCount ? `, ${plural(r.prCount, 'personal record', 'personal records')}` : ''}`}>
+              <span className="xs-top" aria-hidden>
+                <DateChip date={d} />
+                <span className="grow">
+                  <span className="row" style={{ gap: 6 }}><MiniStat icon="layers">{r.workingSets}<span className="faint"> sets</span></MiniStat>{r.volumeKg > 0 && <MiniStat icon="chart">{Math.round(fromKg(r.volumeKg, u)).toLocaleString()}<span className="faint"> {u}</span></MiniStat>}</span>
+                  {combined && <span className="xs-best" style={{ display: 'block' }}>{r.exerciseIds.map(variantName).filter(Boolean).join(' + ')}</span>}
+                  {r.prCount > 0 && <span style={{ display: 'block', marginTop: 4 }}><PrBadge n={r.prCount} /></span>}
+                </span>
+                {r.bestSet?.e1rmKg && <span className="xs-e1rm num"><b>{r.bestSet.e1rmLowerBound ? '≥' : r.bestSet.e1rmReliable ? '' : '≈'}{fmtWeight(r.bestSet.e1rmKg, u, false)}</b><span>e1RM {u}</span></span>}
+              </span>
+              <span className="xs-sets" aria-hidden>
+                {r.sets.map((l) => (
+                  <span key={l.id} className={'xs-set num' + (l.kind === 'warmup' ? ' warm' : l.kind === 'drop' ? ' drop' : '') + (l === best ? ' best' : '')}
+                    title={l.e1rm ? `e1RM ${l.e1rm.lowerBound ? '≥' : l.e1rm.reliable ? '' : '≈'}${fmtWeight(l.e1rm.kg, u)}` : undefined}>
+                    {l.kind === 'warmup' && <small>W</small>}{l.kind === 'drop' && <small>↳</small>}{l.side !== 'both' && <small>{l.side === 'left' ? 'L' : 'R'}</small>}
+                    {setText(l, u, settings.effortMode).replace(/ × /, '\u2009×\u2009')}
+                  </span>
+                ))}
+              </span>
+            </Link>
+          );
+        })}
         {!rows.length && <p className="empty">{data.totalSessions ? 'No sessions in this range.' : 'No sets logged for this exercise yet.'}</p>}
       </div>
       {ex && <Sheet open={info} onClose={() => setInfo(false)} title={exerciseLabel(ex)}><ExerciseInfo ex={ex} /></Sheet>}
@@ -205,12 +256,12 @@ export function ExerciseHistoryPage() {
   );
 }
 
-function RecTile({ label, value, sub, to }: { label: string; value: string; sub: string; to: string }) {
+function RecTile({ icon, tone, label, value, unit, sub, to }: { icon: string; tone?: 'gold'; label: string; value: string; unit?: string; sub: string; to: string }) {
   return (
-    <Link to={to} className="rec-tile pressable">
-      <span className="rec-label">{label}</span>
-      <b className="rec-value">{value}</b>
-      <span className="rec-meta num">{sub}</span>
+    <Link to={to} className="rk-tile pressable" aria-label={`${label}: ${value}${unit ? ` ${unit}` : ''}, ${sub}`}>
+      <span className="sk-tile-top" aria-hidden><span className={'sk-ic ' + (tone ?? 'role')}><Icon name={icon} size={16} stroke={2.2} /></span><span className="sk-label">{label}</span></span>
+      <span className="sk-value num" aria-hidden>{value}{unit && <small>{unit}</small>}</span>
+      <span className="sk-sub num" aria-hidden>{sub}</span>
     </Link>
   );
 }

@@ -12,6 +12,7 @@ import './agent';
 import './journal';
 import './evidence';
 import './import';
+import './volume';
 
 export { call, listCommands, run, toolDefinitions } from './registry';
 export * as gym from './gym';
@@ -26,3 +27,4 @@ export * as agent from './agent';
 export * as journal from './journal';
 export * as evidence from './evidence';
 export * as imports from './import';
+export * as volume from './volume';

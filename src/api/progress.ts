@@ -245,7 +245,8 @@ export const progressWeekly = defineCommand({ name: 'progress.weekly', kind: 'qu
     'e1RM, weight and rep PRs each count 1, same rules as sessions.summary), inProgress (the current week). ' +
     'muscles[]: hard (working) sets per muscle this week vs the average of earlier full weeks in the window (weeksAveraged; weeks before the first logged workout are not counted): ' +
     'direct = 1 per set for primary muscles; indirect = sets where it is a secondary muscle; fractional = direct + 0.5 × secondary-muscle sets (0.5 is a convention). Weekly sets per muscle is the dose studied by Schoenfeld, Ogborn & Krieger 2017 ' +
-    '(J Sports Sci 35(11):1073–1082: ≥10 weekly sets per muscle was their highest category and gave more growth than <5; it is not an upper limit). totals sums the whole window.',
+    '(J Sports Sci 35(11):1073–1082: ≥10 weekly sets per muscle was their highest category and gave more growth than <5; it is not an upper limit). totals sums the whole window. ' +
+    'thisWeek = the current week so far; lastWeekSoFar = last week up to the same weekday and time (fair pace comparison); lastWeek = the whole previous week (each: workouts, workingSets, volumeKg, minutes).',
   input: z.object({ weeks: z.number().int().min(1).max(104).default(12) }),
   run: async ({ weeks }) => {
     const { sessions, entries, exMap, sessionStats } = await timeline();
@@ -278,8 +279,17 @@ export const progressWeekly = defineCommand({ name: 'progress.weekly', kind: 'qu
     const out = W.map((w, i) => ({ weekStart: w.weekStart, workouts: w.workouts, minutes: Math.round(w.minutes), avgMinutes: w.workouts ? Math.round(w.minutes / w.workouts) : null,
       workingSets: w.workingSets, volumeKg: Math.round(w.volumeKg), prs: w.prs, inProgress: i === cur }));
     const sum = (k: 'workouts' | 'minutes' | 'volumeKg' | 'prs' | 'workingSets') => out.reduce((a, w) => a + w[k], 0);
+    // this week so far vs last week up to the same point (same weekday + time), so a Wednesday never reads as −50%
+    const now = Date.now(), cw = weekStartMs(now), lw = weekStartMs(cw - 1);
+    const pace = (lo: number, hi: number) => {
+      const ss = sessions.filter((s) => s.startedAt >= lo && s.startedAt < hi);
+      const st = ss.map((s) => sessionStats.get(s.id) ?? []);
+      return { workouts: ss.length, workingSets: st.reduce((a, x) => a + workingSetCount(x), 0), volumeKg: Math.round(st.reduce((a, x) => a + volumeKg(x), 0)),
+        minutes: Math.round(ss.reduce((a, s) => a + minutesOf(s), 0)) };
+    };
     return {
       weeks: out, muscles, weeksAveraged: avgIdx.length,
+      thisWeek: pace(cw, now + 1), lastWeekSoFar: pace(lw, lw + (now - cw) + 1), lastWeek: pace(lw, cw),
       totals: { workouts: sum('workouts'), minutes: sum('minutes'), avgMinutes: sum('workouts') ? Math.round(sum('minutes') / sum('workouts')) : null, volumeKg: sum('volumeKg'), prs: sum('prs'), workingSets: sum('workingSets') },
       reference: { source: 'Schoenfeld, Ogborn & Krieger 2017, J Sports Sci 35(11):1073–1082', note: 'Highest weekly-sets category studied was 10+ sets per muscle; more sets gave more growth on average. Context, not a target or a limit.', setsPerWeek: 10 },
     };
@@ -289,17 +299,17 @@ export type WeeklyProgress = Awaited<ReturnType<typeof progressWeekly.run>>;
 // ---------------- progress.sessions ----------------
 export const progressSessions = defineCommand({ name: 'progress.sessions', kind: 'query',
   description: 'Finished workouts, newest first, with per-session totals: minutes, workingSets, volumeKg (Σ total load × reps, working sets + drop steps, warm-ups excluded), ' +
-    'prs (all-time PRs set that session: e1RM, weight and rep PRs each count 1, same as the highlights in sessions.summary), exercises (count). Optional from/to dates.',
+    'prs (all-time PRs set that session: e1RM, weight and rep PRs each count 1, same as the highlights in sessions.summary), exercises (count), exerciseIds (in workout order). Optional from/to dates.',
   input: z.object({ from: zDate.optional(), to: zDate.optional(), limit: z.number().int().min(1).max(1000).default(200) }),
   run: async ({ from, to, limit }) => {
     const { sessions, entries, sessionStats } = await timeline();
-    const prs = new Map<string, number>(); const exs = new Map<string, number>();
-    entries.forEach((e) => { prs.set(e.session.id, (prs.get(e.session.id) ?? 0) + prCount(e.prs)); exs.set(e.session.id, (exs.get(e.session.id) ?? 0) + 1); });
+    const prs = new Map<string, number>(); const exs = new Map<string, string[]>();
+    entries.forEach((e) => { prs.set(e.session.id, (prs.get(e.session.id) ?? 0) + prCount(e.prs)); exs.set(e.session.id, [...(exs.get(e.session.id) ?? []), e.exerciseId]); });
     const lo = from ? keyToDate(from).getTime() : -Infinity; const hi = to ? keyToDate(to).getTime() + 86400000 : Infinity;
     return sessions.filter((s) => s.startedAt >= lo && s.startedAt < hi).reverse().slice(0, limit).map((s) => {
       const st = sessionStats.get(s.id) ?? [];
       return { id: s.id, name: s.name, date: dateKey(s.startedAt), startedAt: new Date(s.startedAt).toISOString(), minutes: Math.round(minutesOf(s)),
-        workingSets: workingSetCount(st), volumeKg: Math.round(volumeKg(st)), prs: prs.get(s.id) ?? 0, exercises: exs.get(s.id) ?? 0 };
+        workingSets: workingSetCount(st), volumeKg: Math.round(volumeKg(st)), prs: prs.get(s.id) ?? 0, exercises: exs.get(s.id)?.length ?? 0, exerciseIds: exs.get(s.id) ?? [] };
     });
   } });
 

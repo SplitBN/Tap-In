@@ -16,6 +16,9 @@ import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { ExThumb } from './ExThumb';
 import { MuscleMap } from './MuscleMap';
+import { DeltaPill, InfoButton, MiniStat, Ring, StatTile, TileRow } from './StatKit';
+import { MuscleRadar } from './MuscleRadar';
+import { volumeMuscleBias } from '../api/volume';
 
 type Ex = WorkoutSummaryData['exercises'][number];
 
@@ -31,7 +34,6 @@ function loadText(loadType: LoadType, loadKg: number, unit: Unit) {
 }
 /** e1RM shown to the nearest 0.5 kg, like the exercise history page (it's an estimate). */
 const half = (kg: number) => Math.round(kg * 2) / 2;
-const signed = (v: number, fmt: (x: number) => string) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v))}`;
 
 /** celebrate: opened right after Finish (count-up + a short burst on the badge when something improved). */
 export function WorkoutSummary({ open, sessionId, onClose, onDone, celebrate = false }: { open: boolean; sessionId: string; onClose: () => void; onDone: () => void; celebrate?: boolean }) {
@@ -57,10 +59,13 @@ export function WorkoutSummary({ open, sessionId, onClose, onDone, celebrate = f
             <StripStat icon="timer" tone="gold" value={fmtMin(data.durationMin).v} label={fmtMin(data.durationMin).u === 'h' ? 'hours' : 'min'} />
             <StripStat icon="fire" tone="warm" value={<>{data.weekStreak}<small>w</small></>} label="streak" srLabel={`${plural(data.weekStreak, 'week', 'weeks')} in a row`} />
           </div>
-          <p className="faint sum-caption num">
-            {plural(data.totals.workingSets, 'set', 'sets')} · {fmtVolume(data.totals.volumeKg, unit)} {unit}
-            {data.vsLastWorkout?.volumeDeltaPct != null && data.vsLastWorkout.volumeDeltaPct !== 0 && <> · <span className={data.vsLastWorkout.volumeDeltaPct > 0 ? 'good-text' : ''}>{signed(Math.round(data.vsLastWorkout.volumeDeltaPct), (x) => `${x}%`)}</span> vs {fmtDate(Date.parse(data.vsLastWorkout.date + 'T12:00'), { month: 'short', day: 'numeric' })}</>}
-          </p>
+          <div className="sum-tiles sum-in" style={{ '--i': 1 } as CSSProperties}>
+            <TileRow label="Totals">
+              <StatTile icon="layers" label="Sets" value={data.totals.workingSets} />
+              <StatTile icon="chart" label="Volume" value={fmtVolume(data.totals.volumeKg, unit)} unit={unit}
+                delta={data.vsLastWorkout?.volumeDeltaPct != null ? <DeltaPill pct={data.vsLastWorkout.volumeDeltaPct} goodWhen="up-only" small vs={`vs ${fmtDate(Date.parse(data.vsLastWorkout.date + 'T12:00'), { month: 'short', day: 'numeric' })}`} /> : undefined} />
+            </TileRow>
+          </div>
 
           {data.exercises.length > 0 && <>
             <div className="sum-head">
@@ -206,9 +211,9 @@ function ExerciseRow({ e, ex, unit }: { e: Ex; ex?: Exercise; unit: Unit }) {
   const t = TREND[e.trend];
   const b = e.bestSet;
   const records: string[] = [];
-  if (e.prs.e1rm) records.push(`Best est. 1RM ${fmtWeight(half(e.prs.e1rm.kg), unit)}`);
+  if (e.prs.e1rm) records.push(`e1RM ${fmtWeight(half(e.prs.e1rm.kg), unit)}`);
   if (e.prs.weight) records.push(`Heaviest ${loadText(e.loadType, e.prs.weight.loadKg, unit)}`);
-  if (e.prs.reps) records.push(`Rep PR ${e.prs.reps.reps} × ${loadText(e.loadType, e.prs.reps.loadKg, unit)}`);
+  if (e.prs.reps) records.push(`${e.prs.reps.reps} reps @ ${loadText(e.loadType, e.prs.reps.loadKg, unit)}`);
   return (
     <div>
       <button className="ex-row pressable" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -226,11 +231,16 @@ function ExerciseRow({ e, ex, unit }: { e: Ex; ex?: Exercise; unit: Unit }) {
       </button>
       {open && (
         <div className="sum-detail num">
-          {b && <div>Best set {loadText(e.loadType, b.loadKg, unit)} × {b.reps}{b.e1rmKg != null && ` · est. 1RM ${b.e1rmLowerBound ? '≥' : b.e1rmReliable ? '' : '≈'}${fmtWeight(half(b.e1rmKg), unit)}`}</div>}
-          <div>{t.sym !== 'New' && <span className={'sum-trend-inline ' + t.cls} aria-hidden>{t.sym} </span>}{t.label.charAt(0).toUpperCase() + t.label.slice(1)}
-            {e.beatByE1rm && e.e1rmDeltaKg ? ` · est. 1RM +${fmtWeight(half(e.e1rmDeltaKg), unit)}` : ''}</div>
-          {records.length > 0 && <div className="pr-text">{records.join(' · ')}</div>}
-          {e.bodyweight === 'missing' && <div className="faint">No weigh-in: bodyweight volume is a guess</div>}
+          <TileRow compact>
+            {b && <StatTile label="Best set" value={`${loadText(e.loadType, b.loadKg, unit)} × ${b.reps}`} />}
+            {b?.e1rmKg != null && <StatTile label="Est. 1RM" value={`${b.e1rmLowerBound ? '≥' : b.e1rmReliable ? '' : '≈'}${fmtWeight(half(b.e1rmKg), unit, false)}`} unit={unit}
+              delta={e.beatByE1rm && e.e1rmDeltaKg ? <DeltaPill abs={half(e.e1rmDeltaKg)} fmt={(v) => fmtWeight(v, unit)} small /> : undefined} />}
+          </TileRow>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+            <span className={'mb-chip sum-trend-chip ' + t.cls}>{t.sym !== 'New' && <span aria-hidden>{t.sym}</span>}{t.label.charAt(0).toUpperCase() + t.label.slice(1)}</span>
+            {records.map((r) => <span key={r} className="mb-chip pr-text"><Icon name="medal" size={14} stroke={2} />{r}</span>)}
+          </div>
+          {e.bodyweight === 'missing' && <div className="faint" style={{ marginTop: 6 }}>No weigh-in: bodyweight volume is a guess</div>}
         </div>
       )}
     </div>
@@ -239,28 +249,39 @@ function ExerciseRow({ e, ex, unit }: { e: Ex; ex?: Exercise; unit: Unit }) {
 
 /** Muscle rows: a small body figure with that muscle lit, share of today's sets, sets today and this week. */
 function MuscleRows({ data }: { data: WorkoutSummaryData }) {
+  const bias = useLiveQuery(() => run(volumeMuscleBias, { sessionId: data.sessionId }), [data.sessionId]);
   const total = data.muscles.reduce((a, m) => a + m.fractional, 0) || 1;
   const maxF = Math.max(1, ...data.muscles.map((m) => m.fractional));
   const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
   return (
     <>
-      <div className="sum-head"><span className="faint">Muscles</span></div>
+      <div className="sum-head"><span className="faint">Muscles</span>
+        <InfoButton title="Muscles">
+          <p><b>Direct</b> = sets where it is a main muscle of the exercise. <b>Indirect</b> = sets where it assists (lighter bar), counted ½ a set, a common convention.</p>
+          <p><b>%</b> = share of today's sets. <b>Week</b> = sets since Monday.</p>
+          <p>The shape groups muscles into 8 areas; a set counts once per area (1 direct, else ½).</p>
+        </InfoButton>
+      </div>
+      {bias && bias.groups.some((g) => g.sets > 0) && <div className="card mb-card sum-in" style={{ '--i': 3, marginBottom: 10 } as CSSProperties}><MuscleRadar data={bias} label="Muscle bias of this workout" /></div>}
       <div className="group sum-in" style={{ '--i': 3 } as CSSProperties}>
         {data.muscles.map((m) => (
           <div key={m.muscle} className="ex-row">
             <span className="mm-tile" aria-hidden><MuscleMap primary={[m.muscle]} view="auto" height={54} label="" /></span>
             <span className="grow" style={{ minWidth: 0 }}>
               <span className="ex-row-name ellipsis">{titleCase(m.muscle)}</span>
-              <span className="ex-row-sub num">{m.direct > 0 ? <>{plural(m.direct, 'set', 'sets')}{m.indirect > 0 && <span className="faint"> + {n(m.indirect)} indirect</span>}</> : <span className="faint">{n(m.indirect)} indirect</span>} · {Math.round((m.fractional / total) * 100)}%<span className="faint"> · week {m.week.direct > 0 ? n(m.week.direct) : ''}{m.week.indirect > 0 ? `${m.week.direct > 0 ? ' + ' : '+'}${n(m.week.indirect)}` : ''}</span></span>
+              <span className="ex-row-sub num sum-mstats" aria-label={`${plural(m.direct, 'direct set', 'direct sets')}, ${n(m.indirect)} indirect; this week ${n(m.week.direct)} direct, ${n(m.week.indirect)} indirect`}>
+                <MiniStat icon="layers">{m.direct > 0 ? n(m.direct) : ''}{m.indirect > 0 && <span className="faint">{m.direct > 0 ? ' ' : ''}+{n(m.indirect)} ind</span>}</MiniStat>
+                <MiniStat icon="calendar">{m.week.direct > 0 ? n(m.week.direct) : ''}{m.week.indirect > 0 && <span className="faint">{m.week.direct > 0 ? ' ' : ''}+{n(m.week.indirect)} ind</span>}<span className="faint"> wk</span></MiniStat>
+              </span>
               <span className="m-track sum-mtrack" aria-hidden>
                 {m.direct > 0 && <span className="m-bar" style={{ width: `${(m.direct / maxF) * 100}%` }} />}
                 {m.indirect > 0 && <span className="m-bar ind" style={{ left: `${(m.direct / maxF) * 100}%`, width: `${(m.indirect / 2 / maxF) * 100}%` }} />}
               </span>
             </span>
+            <Ring value={m.fractional} max={total} size={42} label={`${Math.round((m.fractional / total) * 100)}% of today's sets`}>{Math.round((m.fractional / total) * 100)}<small style={{ fontSize: '0.7em' }}>%</small></Ring>
           </div>
         ))}
       </div>
-      <p className="faint sum-caption" style={{ textAlign: 'left' }}>Direct = the exercise's main muscles; indirect = assisting muscles (lighter bar), counted ½ a set, a common convention. % = share of today's sets. Week = since Monday.</p>
     </>
   );
 }
