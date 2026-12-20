@@ -99,3 +99,41 @@ CREATE TABLE IF NOT EXISTS ai_oauth_pending (
   client_id TEXT NOT NULL,          -- client id used in the authorize URL
   expires_at INTEGER NOT NULL
 );
+
+-- ---- MCP: outside AI agents (Claude, a custom assistant…) connected with OAuth 2.1 (src/mcp/). ----
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  secret_hash TEXT,                 -- NULL = public client (PKCE only)
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,      -- JSON array, exact match
+  created_at INTEGER NOT NULL
+);
+
+-- One row per connection the user approved (what Settings → Connected AI apps lists and disconnects).
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  client_name TEXT NOT NULL,
+  tz TEXT NOT NULL,                 -- the user's IANA zone at approval: commands run in local time
+  created_at INTEGER NOT NULL,
+  last_used INTEGER
+);
+CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants (user_id);
+
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,       -- one-time authorization code, 5 minutes
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,          -- PKCE S256
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,               -- access (1 hour) | refresh (60 days, rotates on use)
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens (grant_id);

@@ -13,7 +13,7 @@ import { defineCommand } from './registry';
 import { alive, db, saveMany, type SyncedTable } from '../db/db';
 import { getSettings, updateSettings } from '../db/settings';
 import type { Base, BodyweightEntry, Exercise, FoodEntry, LoadType, Plan, Session, SetLog, Workout, WorkoutItem } from '../db/types';
-import { normalizeSupersets } from '../components/ItemSettings';
+import { normalizeSupersets } from '../lib/supersets';
 import {
   detectKind, mndFood, mndWeights, parseAlphaCustom, parseAlphaMeasurements, parseAlphaPlans, parseAlphaWorkouts, planBaseName, stableHash,
   type AlphaCustom, type AlphaPlan, type AlphaWorkout, type ImportKind, type MndFood, type WeighIn,

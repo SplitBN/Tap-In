@@ -211,6 +211,10 @@ Replaces the planned daily check-in: the survey is asked once, right after a wor
   Mixed weights (pyramids/back-offs) keep their shape: the same step is added to each set's own load. Extra sets beyond last time's count carry the row above. Warm-ups keep last time's numbers; drop steps are still computed from their parent set. No rep range or no history → no rule (last time's numbers). Effort: last time's RIR is greyed (and saved by a bare ✓) only on rows whose load and reps are both unchanged, so an invented effort never raises e1RM.
 - **Live progress** (`sessions.liveProgress`): the live header shows timer · working sets done / planned · volume (same counting as the summary). A ticked working set gets a badge: **PR** (all-time e1RM / weight / rep record by the summary's rules; today's earlier-ticked sets count as prior, so only the set that raised the bar gets it; never on an exercise's first time) or **↑** (beat the same set number + side of the previous session: higher e1RM or more reps at ≥ its weight). The badge pops in (spring, no bounce; opacity only with reduced motion), with a 10 ms vibration where supported (not iOS). When the last set of an exercise moves the screen on to the next exercise, the badge is already there when you come back (no pop). Computed on read, nothing stored.
 
+## Outside AI agents over MCP (built 2026-12-20)
+
+- Any MCP client (Claude, Claude Duet, a custom "Jarvis", coaching agents) can connect at `<server>/mcp` and use Tap In without the app: same commands as the in-app agent, changes apply at once, same blocked list. OAuth 2.1 sign-in with a pairing code from Settings → Connect an AI app, where connections are also listed and disconnected. Details: server/README.md → MCP.
+
 ## Pinned exercise notes (built 2026-12-20)
 
 - Two pinned notes per exercise besides the slot's own note: **every workout** (`Exercise.pinnedNote`, `exercises.pinNote`: bench notch, seat, angle) and **this plan only** (`Plan.exerciseNotes[exerciseId]`, `plans.pinNote`: "skip if tired from squats").

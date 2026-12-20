@@ -8,7 +8,9 @@
     "db:init": "wrangler d1 execute tap-in --remote --file=schema.sql",
     "db:init:local": "wrangler d1 execute tap-in --local --file=schema.sql",
     "typecheck": "tsc --noEmit",
-    "test:ai": "esbuild scripts/ai-selftest.ts --bundle --platform=node --format=esm --outfile=.wrangler/ai-selftest.mjs --log-level=warning && node .wrangler/ai-selftest.mjs"
+    "test:ai": "esbuild scripts/ai-selftest.ts --bundle --platform=node --format=esm --outfile=.wrangler/ai-selftest.mjs --log-level=warning && node .wrangler/ai-selftest.mjs",
+    "test:tz": "esbuild scripts/tz-selftest.ts --bundle --platform=node --format=esm --outfile=.wrangler/tz-selftest.mjs --log-level=warning && node .wrangler/tz-selftest.mjs",
+    "test:mcp": "node scripts/mcp-selftest.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261115.1",
@@ -16,6 +18,7 @@
     "wrangler": "^4.162.0"
   },
   "dependencies": {
-    "@block65/webcrypto-web-push": "^2.0.0"
+    "@block65/webcrypto-web-push": "^2.0.0",
+    "fake-indexeddb": "^6.2.9"
   }
 }

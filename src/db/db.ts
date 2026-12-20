@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { type DexieOptions, type Table } from 'dexie';
 import type {
   Base, BodyweightEntry, DayStatus, Exercise, Food, FoodEntry, JournalEntry, Memory, Note, NutritionGoal, OutboxEntry, Plan, Session, SetLog, Settings, Stack, SuppLog, Supplement, Workout,
 } from './types';
@@ -26,8 +26,8 @@ export class TapInDB extends Dexie {
   /** Agent chats: synced as a stripped copy when chat backup is on (see lib/agent/chats.ts), never via save(). */
   chats!: Table<import('../lib/agent/types').Chat, string>;
 
-  constructor() {
-    super('tapin-db'); // namespaced: all apps share the github.io origin
+  constructor(options?: DexieOptions) {
+    super('tapin-db', options); // namespaced: all apps share the github.io origin
     this.version(1).stores({
       exercises: 'id, name, updatedAt',
       plans: 'id, updatedAt',
@@ -71,7 +71,12 @@ export class TapInDB extends Dexie {
   }
 }
 
-export const db = new TapInDB();
+/** The server (MCP, server/src/mcp) runs these same commands for one user at a time on an in-memory IndexedDB: it sets
+ *  globalThis.__tapinDb to a function returning that user's database before the app modules load. The browser never does. */
+const provider = (globalThis as { __tapinDb?: () => TapInDB }).__tapinDb;
+export const db: TapInDB = provider
+  ? new Proxy({} as TapInDB, { get: (_t, k) => { const d = provider(); const v = Reflect.get(d, k, d); return typeof v === 'function' ? v.bind(d) : v; } })
+  : new TapInDB();
 
 export type SyncedTable = 'settings' | 'exercises' | 'plans' | 'workouts' | 'sessions' | 'sets' | 'bodyweight' | 'foods' | 'entries' | 'days' | 'goals' | 'supplements' | 'stacks' | 'supplogs' | 'notes' | 'memories' | 'journal';
 

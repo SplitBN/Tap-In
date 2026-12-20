@@ -35,3 +35,12 @@ class_name = "AiAuth"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["AiAuth"]
+
+# MCP for outside AI agents: one SQLite-backed Durable Object per user runs the app's commands on a copy of their data.
+[[durable_objects.bindings]]
+name = "USER_DATA"
+class_name = "UserData"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["UserData"]

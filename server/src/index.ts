@@ -1,9 +1,13 @@
 // Tap In backend — Cloudflare Worker + D1.
+import './mcp/prelude'; // first: sets up globals the app's command code needs (MCP)
 import { AiAuth } from './ai/auth';
 import { handleAi, refreshStaleChatgpt } from './ai/routes';
 import { HttpError, json } from './http';
+import { pushRecords } from './sync';
 import { runReminders, sendPush } from './reminders';
 import { RestAlarm } from './restAlarm';
+import { handleMcpAccount, handleMcpPublic } from './mcp/routes';
+import { UserData } from './mcp/store';
 // Routes:
 //   POST /auth/register   {invite, name}            → {token, recoveryKey, user}
 //   POST /auth/recover    {recoveryKey}             → {token, user}
@@ -16,6 +20,7 @@ import { RestAlarm } from './restAlarm';
 //   GET  /sync/pull?since=N&limit=500 (auth)        → {changes:[{tbl,id,data,updatedAt}], cursor, more}
 //   GET  /push/key · POST /push/subscribe {subscription, tz} · /push/unsubscribe {endpoint} · /push/test  (auth except key)
 //   POST /push/rest {endpoint, at, title, body} · /push/rest/cancel {endpoint}  (auth)  rest-over alert for one device
+//   MCP for outside AI agents + OAuth 2.1: /mcp, /.well-known/oauth-*, /oauth/*, /mcp/connections (src/mcp/routes.ts)
 //   AI agent (auth; contract in docs/agent-contract.md, code in src/ai/):
 //   GET  /ai/status · POST /ai/config {primary, fallback} · POST /ai/global {Partial<AIGlobal>} (admin) · POST /ai/openrouter/key {key|null}
 //   POST /ai/chatgpt/start → {url} · /ai/chatgpt/finish {pastedUrl} · /ai/chatgpt/disconnect · GET /ai/models?provider=chatgpt|openrouter
@@ -34,16 +39,16 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string; // secret
   REST_ALARM: DurableObjectNamespace<RestAlarm>; // one per push endpoint (device)
   AI_AUTH: DurableObjectNamespace<AiAuth>; // one per user: holds + refreshes ChatGPT tokens
+  USER_DATA: DurableObjectNamespace<UserData>; // one per user: runs the app's commands for MCP (src/mcp/store.ts)
   AI_ENC_KEY?: string; // secret
   ADMIN_USER_IDS?: string; // secret: comma list of user ids allowed to change the global AI config
 }
-export { RestAlarm, AiAuth };
+export { RestAlarm, AiAuth, UserData };
 
 type User = { id: string; name: string };
 
-const SYNC_TABLES = new Set(['exercises', 'plans', 'workouts', 'sessions', 'sets', 'bodyweight', 'foods', 'entries', 'days', 'goals', 'supplements', 'stacks', 'supplogs', 'notes', 'settings', 'memories', 'journal', 'chats']); // chats: stripped copies (no attachments), client keeps them under MAX_RECORD_BYTES
+export const SYNC_TABLES = new Set(['exercises', 'plans', 'workouts', 'sessions', 'sets', 'bodyweight', 'foods', 'entries', 'days', 'goals', 'supplements', 'stacks', 'supplogs', 'notes', 'settings', 'memories', 'journal', 'chats']); // chats: stripped copies (no attachments), client keeps them under MAX_RECORD_BYTES
 const MAX_BATCH = 500;
-const MAX_RECORD_BYTES = 64 * 1024;
 
 export default {
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(runReminders(env)); ctx.waitUntil(refreshStaleChatgpt(env)); },
@@ -53,10 +58,12 @@ export default {
     const cors: Record<string, string> = allowed.includes(origin)
       ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'X-Tapin-Speed', Vary: 'Origin' }
       : {};
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const path = new URL(req.url).pathname;
+    const mcpPath = path === '/mcp' || path.startsWith('/.well-known/oauth-') || path.startsWith('/oauth/'); // open CORS, set in mcp/routes.ts
+    if (req.method === 'OPTIONS' && !mcpPath) return new Response(null, { status: 204, headers: cors });
     try {
       const res = await route(req, env, ctx);
-      for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+      if (!mcpPath) for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
       return res;
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
@@ -73,6 +80,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const body = async <T>() => { try { return (await req.json()) as T; } catch { throw new HttpError(400, 'Invalid JSON'); } };
 
   if (req.method === 'GET' && p === '/health') return json({ ok: true });
+  const open = await handleMcpPublic(req, env, url, p);
+  if (open) return open;
   if (req.method === 'GET' && p === '/push/key') return json({ publicKey: env.VAPID_PUBLIC_KEY || null });
 
   if (req.method === 'POST' && p === '/auth/register') {
@@ -115,6 +124,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (req.method === 'GET' && p === '/me') return json({ user });
   const ai = await handleAi(req, env, ctx, user.id, p, url);
   if (ai) return ai;
+  const mcpAccount = await handleMcpAccount(req, env, user.id, p);
+  if (mcpAccount) return mcpAccount;
   if (req.method === 'POST' && p === '/auth/logout') {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(bearer(req)!)).run();
     return json({ ok: true });
@@ -169,24 +180,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     const { changes } = await body<{ changes?: { tbl: string; id: string; data: unknown; updatedAt: number }[] }>();
     if (!Array.isArray(changes)) throw new HttpError(400, 'changes must be an array');
     if (changes.length > MAX_BATCH) throw new HttpError(413, `At most ${MAX_BATCH} changes per push`);
-    let accepted = 0;
-    const stmts: D1PreparedStatement[] = [];
-    for (const c of changes) {
-      if (!SYNC_TABLES.has(c.tbl) || typeof c.id !== 'string' || !c.id || typeof c.updatedAt !== 'number') throw new HttpError(400, 'Bad change');
-      const data = JSON.stringify(c.data);
-      if (data.length > MAX_RECORD_BYTES) throw new HttpError(413, `Record ${c.tbl}/${c.id} too large`);
-      // Last-write-wins per record: only replace when the incoming client timestamp is newer (idempotent retries).
-      stmts.push(env.DB.prepare(
-        `INSERT INTO records (user_id, tbl, id, data, updated_at, server_seq)
-         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT value + 1 FROM counters WHERE name = 'seq'))
-         ON CONFLICT (user_id, tbl, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, server_seq = excluded.server_seq
-         WHERE excluded.updated_at > records.updated_at`,
-      ).bind(user.id, c.tbl, c.id, data, c.updatedAt));
-      stmts.push(env.DB.prepare(`UPDATE counters SET value = value + 1 WHERE name = 'seq'`));
-      accepted++;
-    }
-    const results = stmts.length ? await env.DB.batch(stmts) : []; // a D1 batch runs as one transaction
-    accepted = results.filter((_, i) => i % 2 === 0).reduce((a, r) => a + (r.meta.changes ?? 0), 0); // upserts only; older changes are skipped
+    for (const c of changes) if (!SYNC_TABLES.has(c.tbl) || typeof c.id !== 'string' || !c.id || typeof c.updatedAt !== 'number') throw new HttpError(400, 'Bad change');
+    const accepted = await pushRecords(env, user.id, changes);
     const cursor = await env.DB.prepare('SELECT COALESCE(MAX(server_seq), 0) AS c FROM records WHERE user_id = ?').bind(user.id).first<{ c: number }>();
     return json({ accepted, cursor: cursor?.c ?? 0 });
   }
@@ -210,7 +205,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 // ---------------- auth helpers ----------------
 const bearer = (req: Request) => req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1] ?? null;
 
-async function authenticate(req: Request, env: Env): Promise<User> {
+export async function authenticate(req: Request, env: Env): Promise<User> {
   const token = bearer(req);
   if (!token) throw new HttpError(401, 'Sign in required');
   const h = await sha256(token);
@@ -228,7 +223,7 @@ async function newSession(env: Env, userId: string, req: Request) {
 }
 
 /** Random key in Crockford-style base32 (no ambiguous characters), `bytes` of entropy. */
-function randomKey(bytes: number) {
+export function randomKey(bytes: number) {
   const alphabet = '0123456789abcdefghjkmnpqrstvwxyz';
   const buf = crypto.getRandomValues(new Uint8Array(bytes));
   let bits = 0, value = 0, out = '';
@@ -237,13 +232,13 @@ function randomKey(bytes: number) {
   return out;
 }
 
-async function sha256(s: string) {
+export async function sha256(s: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return btoa(String.fromCharCode(...new Uint8Array(d)));
 }
 
 /** Keys may be shown grouped (abcde-fghij-…) or pasted with spaces. */
-const normKey = (k: string) => k.replace(/[^0-9a-z]/gi, '');
+export const normKey = (k: string) => k.replace(/[^0-9a-z]/gi, '');
 
 function timingSafeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
