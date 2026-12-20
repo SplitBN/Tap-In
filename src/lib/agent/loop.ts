@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { getSettings } from '../../db/settings';
 import { getStatus, isFake, turn } from './client';
 import { getChat, newChat, patchChat, recentQuickChat } from './chats';
-import { buildInstructions, contextBlock, isContextPart, TITLE_INSTRUCTIONS } from './instructions';
+import { buildInstructions, contextBlock, isContextPart, stamp, TITLE_INSTRUCTIONS } from './instructions';
 import { applyActions, appliedSummary, cap, executeTool, failNote, isBlocking, isParallelSafe, toolList, type ToolEnv, type ToolOutcome } from './tools';
 import type { AIMessage, AIPart, AIStatus, AIToolCall, AgentContext, Chat, RequestAction } from './types';
 
@@ -121,19 +121,19 @@ async function resolveOnce(chatId: string, d: Decision) {
   if (kind === 'ask') {
     const answers = d.type === 'answer' ? d.answers : {};
     const text = d.type === 'answer' ? d.text?.trim() : d.type === 'comment' ? d.comment.trim() : undefined;
-    content = cap({ answers, ...(text ? { text } : {}) });
+    content = cap({ answers, ...(text ? { text } : {}), at: stamp() });
     card = { kind: 'ask', summary: p.summary, actions: [], questions: p.questions, answers, outcome: 'answered', ...(text ? { comment: text } : {}) };
   } else if (d.type === 'apply') {
     await patchChat(chatId, { pending: { ...p, status: 'applying' } }); // never re-run if the app dies mid-apply
     const { results, failed, applied, outcomes, failedAt } = await applyActions(p.actions);
-    content = cap({ status: 'applied', results, applied: appliedSummary(applied), ...(failedAt !== undefined ? { failedAt, note: failNote(p.actions, failedAt, outcomes) } : {}) });
+    content = cap({ status: 'applied', at: stamp(), results, applied: appliedSummary(applied), ...(failedAt !== undefined ? { failedAt, note: failNote(p.actions, failedAt, outcomes) } : {}) });
     card = { summary: p.summary, actions: p.actions, outcome: failed ? 'failed' : 'applied', ...(failed ? { outcomes } : {}) };
   } else if (d.type === 'reject') {
-    content = cap({ status: 'rejected', ...(d.comment?.trim() ? { comment: d.comment.trim() } : {}) });
+    content = cap({ status: 'rejected', at: stamp(), ...(d.comment?.trim() ? { comment: d.comment.trim() } : {}) });
     card = { summary: p.summary, actions: p.actions, outcome: 'rejected', comment: d.comment?.trim() || undefined };
   } else {
     const comment = d.type === 'comment' ? d.comment.trim() : d.text?.trim() ?? '';
-    content = cap({ status: 'comment', comment, note: 'The request is still open and the user can still apply it as is. If it should change, call request_changes again with the full revised version — that replaces this card.' });
+    content = cap({ status: 'comment', comment, at: stamp(), note: 'The request is still open and the user can still apply it as is. If it should change, call request_changes again with the full revised version — that replaces this card.' });
     card = { summary: p.summary, actions: p.actions, outcome: 'comment', comment };
   }
   const now = (await getChat(chatId))!;
@@ -150,7 +150,7 @@ async function resolveOnce(chatId: string, d: Decision) {
     const note = res.status === 'applied' ? `user applied the earlier request "${p.summary}" as shown on the card: ${cap({ results: res.results, applied: (res as { applied?: unknown }).applied, ...(res.failedAt !== undefined ? { failedAt: res.failedAt, note: res.note } : {}) }, 6000)}`
       : `user rejected the earlier request "${p.summary}"${res.comment ? `: ${res.comment}` : ''}`;
     await patchChat(chatId, { error: null, pending: null, cards: { ...now.cards, [p.toolCallId]: card },
-      messages: [...now.messages, { role: 'user', content: [{ type: 'text', text: `<context>${note}</context>` }] }] });
+      messages: [...now.messages, { role: 'user', content: [{ type: 'text', text: `<context>${stamp()}: ${note}</context>` }] }] });
     return;
   }
   await patchChat(chatId, { error: null, pending: null, cards: { ...now.cards, [p.toolCallId]: card },

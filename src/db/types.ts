@@ -1,7 +1,8 @@
 // Domain types. Every synced record extends Base (client UUID, timestamps, soft delete).
 // Weights are always stored in kg; `inputUnit` remembers what the user typed.
 import type { Variant } from '../lib/variants';
-export type { Variant };
+import type { NoteVersion } from '../lib/pinnedNotes';
+export type { Variant, NoteVersion };
 
 export interface Base {
   id: string;
@@ -37,6 +38,8 @@ export interface Exercise extends Base {
   family?: string;
   /** Grip / width / attachment that differ from the group's plain base exercise; absent on the base. Each variant is its own record. */
   variant?: Variant;
+  /** Pinned note, the same in every plan (bench angle, seat height…), dated so history shows the one that applied then (lib/pinnedNotes). */
+  pinnedNote?: NoteVersion[];
 }
 
 export interface RestSetting {
@@ -55,7 +58,7 @@ export interface WorkoutItem {
   supersetId?: string;
   drops?: number; // drop steps after each working set
   warmups?: number;
-  notes?: string;
+  notes?: string; // this slot's own note (plan workout; a session's copy is that workout's note)
   /** Session only: this exercise was replaced mid-workout by the slot with this key. The slot stays to hold its done
    *  sets (history keeps them as this exercise) but is never copied back to the plan. */
   replacedBy?: string;
@@ -65,6 +68,8 @@ export interface Plan extends Base {
   name: string;
   workoutIds: string[]; // ordered rotation, not tied to weekdays
   startDate?: string; // YYYY-MM-DD the plan's "Week N" counts from; unset = the day it was created
+  /** Pinned notes per exercise id that apply only in this plan ("skip if tired from squats"), dated (lib/pinnedNotes). */
+  exerciseNotes?: Record<string, NoteVersion[]>;
 }
 
 export interface Workout extends Base {

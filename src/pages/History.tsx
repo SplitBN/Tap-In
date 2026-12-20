@@ -222,12 +222,16 @@ export function ExerciseHistoryPage() {
         </div>
       </div>
       <div className="stack" style={{ gap: 8 }}>
-        {newestFirst.map((r) => {
+        {newestFirst.map((r, i) => {
+          // the pinned setup (bench angle, seat…) that workout was done with: shown where it changed
+          const pinText = (x?: typeof r) => [x?.pinned.everywhere, x?.pinned.plan].filter(Boolean).join(' · ');
+          const pin = pinText(r);
+          const pinShown = pin && pin !== pinText(newestFirst[i + 1]) ? pin : '';
           const best = r.sets.reduce<(typeof r.sets)[number] | null>((m, l) => (l.e1rm && (!m?.e1rm || l.e1rm.kg > m.e1rm.kg) ? l : m), null);
           const d = keyToDate(r.date);
           return (
             <Link key={r.sessionId} to={`/session/${r.sessionId}`} className="card xs-card pressable"
-              aria-label={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}: ${plural(r.workingSets, 'set', 'sets')}${r.bestSet ? `, best ${loadText(lt, r.bestSet.loadKg, u)} × ${r.bestSet.reps}` : ''}${r.prCount ? `, ${plural(r.prCount, 'personal record', 'personal records')}` : ''}`}>
+              aria-label={`${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}: ${plural(r.workingSets, 'set', 'sets')}${r.bestSet ? `, best ${loadText(lt, r.bestSet.loadKg, u)} × ${r.bestSet.reps}` : ''}${r.prCount ? `, ${plural(r.prCount, 'personal record', 'personal records')}` : ''}${pinShown ? `, pinned note: ${pinShown}` : ''}`}>
               <span className="xs-top" aria-hidden>
                 <DateChip date={d} />
                 <span className="grow">
@@ -237,6 +241,7 @@ export function ExerciseHistoryPage() {
                 </span>
                 {r.bestSet?.e1rmKg && <span className="xs-e1rm num"><b>{r.bestSet.e1rmLowerBound ? '≥' : r.bestSet.e1rmReliable ? '' : '≈'}{fmtWeight(r.bestSet.e1rmKg, u, false)}</b><span>e1RM {u}</span></span>}
               </span>
+              {pinShown && <span className="xs-pin"><Icon name="pin" size={13} /><span>{pinShown}</span></span>}
               <span className="xs-sets" aria-hidden>
                 {r.sets.map((l) => (
                   <span key={l.id} className={'xs-set num' + (l.kind === 'warmup' ? ' warm' : l.kind === 'drop' ? ' drop' : '') + (l === best ? ' best' : '')}

@@ -292,19 +292,25 @@ function Survey({ sessionId, survey: s, bare = false }: { sessionId: string; sur
     <>
       {!bare && <div className="sum-head"><span className="faint">How was it?</span></div>}
       <div className="card stack sum-survey" style={{ gap: 18 }}>
-        <Q label="Effort" hint={s.sessionRpe != null ? (CR10[s.sessionRpe] ? `${s.sessionRpe} · ${CR10[s.sessionRpe]}` : String(s.sessionRpe)) : 'Whole session, 0–10'}>
+        <Q label="How hard was the whole workout?" hint={s.sessionRpe != null ? (CR10[s.sessionRpe] ? `${s.sessionRpe} · ${CR10[s.sessionRpe]}` : String(s.sessionRpe)) : '0–10'}
+          info={<>
+            <p>Rate the <b>whole session</b> as one, not your hardest set: 0 = rest, 10 = the hardest you could ever train. Best answered about 30 minutes after you finish.</p>
+            <p>This is <b>session RPE</b> (CR-10 scale, Foster et al. 2001). Times the workout’s minutes it gives your training load, so the agent can compare hard and easy weeks. It is a different scale from the RPE/RIR you log per set.</p>
+          </>}>
           {/* CR-10 keeps its 0–10 values: 1–10 in a balanced 5 × 2 grid, 0 ("Rest") as a full-width row under it */}
-          <div className="sum-rpe" role="group" aria-label="Session effort, 0 to 10">
+          <div className="sum-rpe" role="group" aria-label="Whole-workout effort, 0 to 10">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0].map((v) => (
               <button key={v} className={'sum-opt num' + (v === 0 ? ' zero' : '')} aria-pressed={s.sessionRpe === v} aria-label={`${v}${CR10[v] ? `, ${CR10[v]}` : ''}`}
                 onClick={() => rate({ sessionRpe: s.sessionRpe === v ? null : v })}>{v === 0 ? '0 · Rest' : v}</button>
             ))}
           </div>
         </Q>
-        <Q label="Sleep last night">
+        <Q label="How did you sleep last night?"
+          info={<p>The night before this workout, as you judge it. Lets the agent check whether poor nights line up with weaker sessions for you.</p>}>
           <Choice<SurveySleep> value={s.sleep} options={[['bad', 'Bad'], ['ok', 'OK'], ['good', 'Good']]} onChange={(v) => rate({ sleep: v })} />
         </Q>
-        <Q label="Body">
+        <Q label="How did your body feel going in?"
+          info={<p>How you felt <b>before you started</b>, not after: soreness, aches and leftover tiredness. <b>Normal</b> = a usual training day for you; <b>Fresh</b> = better recovered than usual; <b>Beat up</b> = sore or run down. Lets the agent see whether recovery explains a good or bad day.</p>}>
           <Choice<SurveyBody> value={s.soreness} options={[['fresh', 'Fresh'], ['normal', 'Normal'], ['beat', 'Beat up']]} onChange={(v) => rate({ soreness: v })} />
         </Q>
         <label className="field">
@@ -318,11 +324,12 @@ function Survey({ sessionId, survey: s, bare = false }: { sessionId: string; sur
   );
 }
 
-function Q({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Q({ label, hint, info, children }: { label: string; hint?: string; info?: ReactNode; children: ReactNode }) {
   return (
     <div>
-      <div className="row" style={{ marginBottom: 8 }}>
+      <div className="row" style={{ marginBottom: 8, gap: 6 }}>
         <span className="grow" style={{ fontWeight: 600 }}>{label}</span>
+        {info && <InfoButton title={label} label={`${label}: what this means`}>{info}</InfoButton>}
         {hint && <span className="faint num" style={{ fontSize: '0.8125rem' }}>{hint}</span>}
       </div>
       {children}

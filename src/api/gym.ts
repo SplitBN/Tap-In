@@ -3,7 +3,8 @@ import { defineCommand, zDate, zId } from './registry';
 import { alive, db, newRecord, remove, save, uuid } from '../db/db';
 import { createPlan, createWorkout, finishSession, latestBodyweightKg, newItem, planItems, setOrder, startSession } from '../db/gym';
 import { getSettings, updateSettings } from '../db/settings';
-import type { Exercise, Session, SetLog, SurveyBody, SurveySleep, Workout, WorkoutItem } from '../db/types';
+import type { Exercise, NoteVersion, Session, SetLog, SurveyBody, SurveySleep, Workout, WorkoutItem } from '../db/types';
+import { currentNote, noteAt, noteTimeOf, withNote } from '../lib/pinnedNotes';
 import { normalizeSupersets, toggleSupersetWithNext } from '../components/ItemSettings';
 import { defaultStepKg, e1rm, progressionTarget, RELIABLE_MAX_RTF, rirToRpe, rpeToRir, setE1rm, snappedStepKg, totalLoadKg, TARGET_RIR } from '../lib/science';
 import { exerciseUsage, searchExercises } from '../db/exerciseSearch';
@@ -58,13 +59,14 @@ export async function groupMembers(e: Exercise) {
 
 const zVariantInput = {
   width: z.enum(['close', 'medium', 'wide']).optional(),
-  grip: z.enum(['overhand', 'underhand', 'neutral', 'mixed']).optional(),
+  grip: z.enum(['overhand', 'semi-neutral', 'underhand', 'neutral', 'mixed']).optional().describe('semi-neutral = palms angled about 45°, between overhand and neutral'),
   attachment: z.enum(['bar', 'straight-bar', 'ez-bar', 'rope', 'v-handle', 'single-handle']).optional(),
+  custom: z.string().trim().min(1).max(40).optional().describe('The user\'s own name for a variation the axes can\'t express ("Elbows flared", "Fat grips"), on top of the given axes. Its own record and history.'),
 };
 export const exercisesVariant = defineCommand({
   name: 'exercises.variant', kind: 'action',
   description: 'Get or create a grip / width / attachment variant of an exercise (e.g. Lat Pulldown with close neutral grip, Bench Press close grip, Triceps Pushdown with rope). ' +
-    'exerciseId = any exercise of the family (see variantAxes in exercises.search); omitted axes = as on the base exercise. Returns the existing matching exercise or creates it ' +
+    'exerciseId = any exercise of the family (see variantAxes in exercises.search); omitted axes = as on the base exercise; custom = a user-named variation. Returns the existing matching exercise or creates it ' +
     '(own history; same equipment, load type, images as the base; muscles adjusted only where measured). Axes the exercise does not offer are refused. Returns the exercise record plus created (true when new).',
   input: z.object({ exerciseId: zId, ...zVariantInput }),
   run: async ({ exerciseId, ...axes }) => {
@@ -157,20 +159,66 @@ export const exercisesDelete = defineCommand({
   },
 });
 
+// ---------------- pinned notes (lib/pinnedNotes) ----------------
+/** End time of the latest finished workout: an edit after it always adds a version, so that workout keeps its note. */
+async function lastFinishedEnd() {
+  const s = await db.sessions.orderBy('endedAt').reverse().filter((x) => alive(x) && !!x.endedAt).first();
+  return s?.endedAt ?? 0;
+}
+/** The pinned notes that applied to these exercises at time `ts` (null = now): everywhere + in plan `planId`. */
+export async function pinnedNotes(exerciseIds: string[], planId: string | undefined, ts: number | null) {
+  const exs = await db.exercises.bulkGet(exerciseIds);
+  const plan = planId ? await db.plans.get(planId) : undefined;
+  const pick = (v: NoteVersion[] | undefined) => (ts == null ? currentNote(v) : noteAt(v, ts));
+  return Object.fromEntries(exerciseIds.map((id, i) => [id, { everywhere: pick(exs[i]?.pinnedNote), plan: pick(plan?.exerciseNotes?.[id]) }]));
+}
+export type PinnedNotes = Awaited<ReturnType<typeof pinnedNotes>>[string];
+
+export const exercisesPinNote = defineCommand({ name: 'exercises.pinNote', kind: 'action',
+  description: 'Set the pinned note of an exercise that applies EVERYWHERE (every plan and free workout): setup that must match to compare loads, e.g. "Bench notch 4, 30° incline", "Seat 3". ' +
+    'text null or "" clears it. The note is kept as a dated history: past workouts keep showing the note that applied when they were done (sessions.get, progress.exercise, exercises.history return it as pinned.everywhere). ' +
+    'For a note that only applies in one plan use plans.pinNote; for one workout slot only, items.update notes.',
+  input: z.object({ exerciseId: zId, text: z.string().max(500).nullable() }),
+  run: async ({ exerciseId, text }) => {
+    const e = await need(db.exercises.get(exerciseId), 'Exercise');
+    const next = withNote(e.pinnedNote, text, Date.now(), await lastFinishedEnd());
+    if (next === e.pinnedNote) return { exerciseId, note: currentNote(next) };
+    await save('exercises', { ...e, pinnedNote: next });
+    return { exerciseId, note: currentNote(next) };
+  } });
+
+export const plansPinNote = defineCommand({ name: 'plans.pinNote', kind: 'action',
+  description: 'Set the pinned note of an exercise that applies only in ONE plan (every workout of that plan with this exercise), e.g. "Skip if tired from squats", "Pause reps this block". ' +
+    'text null or "" clears it. Kept as a dated history like exercises.pinNote; past workouts of the plan keep their note (pinned.plan in sessions.get / progress.exercise).',
+  input: z.object({ planId: zId, exerciseId: zId, text: z.string().max(500).nullable() }),
+  run: async ({ planId, exerciseId, text }) => {
+    const p = await need(db.plans.get(planId), 'Plan');
+    await need(db.exercises.get(exerciseId), 'Exercise');
+    const cur = p.exerciseNotes?.[exerciseId];
+    const next = withNote(cur, text, Date.now(), await lastFinishedEnd());
+    if (next !== cur) {
+      const notes = { ...p.exerciseNotes };
+      if (next.length) notes[exerciseId] = next; else delete notes[exerciseId];
+      await save('plans', { ...p, exerciseNotes: notes });
+    }
+    return { planId, exerciseId, note: currentNote(next) };
+  } });
+
 // ---------------- plans & workouts ----------------
 export const plansList = defineCommand({
   name: 'plans.list', kind: 'query',
-  description: 'All workout plans with their workouts (in rotation order), each workout\'s exercises, which plan is active, startDate (YYYY-MM-DD the plan\'s weeks count from: the start date set with plans.update, else the day the plan was created) and week (the plan\'s current week number, 1-based; Week 1 is the Monday-start week holding startDate).',
+  description: 'All workout plans with their workouts (in rotation order), each workout\'s exercises (pinned = current pinned notes: everywhere = exercises.pinNote, plan = plans.pinNote; notes = that slot\'s own note), which plan is active, startDate (YYYY-MM-DD the plan\'s weeks count from: the start date set with plans.update, else the day the plan was created) and week (the plan\'s current week number, 1-based; Week 1 is the Monday-start week holding startDate).',
   input: z.object({}),
   run: async () => {
     const s = await getSettings();
     const plans = await db.plans.filter(alive).toArray();
     return Promise.all(plans.map(async (p) => ({
       id: p.id, name: p.name, active: s.activePlanId === p.id, startDate: planStart(p), week: planWeek(p),
-      workouts: await Promise.all((await db.workouts.bulkGet(p.workoutIds)).filter((w) => w && alive(w)).map(async (w) => ({
-        id: w!.id, name: w!.name,
-        items: await Promise.all(w!.items.map(async (i) => ({ key: i.key, exerciseId: i.exerciseId, exercise: await exName(i.exerciseId), sets: i.sets, repsMin: i.repsMin, repsMax: i.repsMax, warmups: i.warmups, drops: i.drops, rest: i.rest, supersetId: i.supersetId, notes: i.notes }))),
-      }))),
+      workouts: await Promise.all((await db.workouts.bulkGet(p.workoutIds)).filter((w) => w && alive(w)).map(async (w) => {
+        const pins = await pinnedNotes(w!.items.map((i) => i.exerciseId), p.id, null);
+        return { id: w!.id, name: w!.name,
+          items: await Promise.all(w!.items.map(async (i) => ({ key: i.key, exerciseId: i.exerciseId, exercise: await exName(i.exerciseId), sets: i.sets, repsMin: i.repsMin, repsMax: i.repsMax, warmups: i.warmups, drops: i.drops, rest: i.rest, supersetId: i.supersetId, notes: i.notes, pinned: pins[i.exerciseId] }))) };
+      })),
     })));
   },
 });
@@ -340,6 +388,7 @@ export const itemsSuperset = defineCommand({ name: 'items.toggleSupersetWithNext
 // ---------------- sessions ----------------
 async function sessionView(s: Session) {
   const sets = (await db.sets.where('sessionId').equals(s.id).filter(alive).toArray()).sort(setOrder);
+  const pins = await pinnedNotes([...new Set(s.items.map((i) => i.exerciseId))], s.planId, noteTimeOf(s));
   const setOut = (x: SetLog) => ({ id: x.id, kind: x.kind, setNo: x.setNo, dropNo: x.dropNo, side: x.side, loadKg: x.loadKg, loadType: x.loadType, bodyweightKg: x.bodyweightKg, reps: x.reps, rir: x.rir, rpe: x.rpe, effortInput: x.effortInput ?? null, done: !!x.doneAt, e1rm: setE1rmView(x) });
   return {
     id: s.id, name: s.name, startedAt: new Date(s.startedAt).toISOString(), endedAt: s.endedAt ? new Date(s.endedAt).toISOString() : null,
@@ -347,7 +396,7 @@ async function sessionView(s: Session) {
     survey: { sessionRpe: s.sessionRpe ?? null, sleep: s.sleep ?? null, soreness: s.soreness ?? null, ratedAt: s.ratedAt ? new Date(s.ratedAt).toISOString() : null },
     items: await Promise.all(s.items.map(async (i) => ({
       key: i.key, exerciseId: i.exerciseId, exercise: await exName(i.exerciseId), plannedSets: i.sets, repsMin: i.repsMin, repsMax: i.repsMax,
-      warmups: i.warmups, drops: i.drops, supersetId: i.supersetId, notes: i.notes, replacedBy: i.replacedBy,
+      warmups: i.warmups, drops: i.drops, supersetId: i.supersetId, notes: i.notes, pinned: pins[i.exerciseId], replacedBy: i.replacedBy,
       sets: sets.filter((x) => x.itemKey === i.key).map(setOut),
     }))),
   };
@@ -355,7 +404,7 @@ async function sessionView(s: Session) {
 
 export const sessionsActive = defineCommand({ name: 'sessions.active', kind: 'query', description: 'The workout in progress (with exercises and logged sets), or null.',
   input: z.object({}), run: async () => { const s = await db.sessions.filter((x) => alive(x) && !x.endedAt).first(); return s ? sessionView(s) : null; } });
-export const sessionsGet = defineCommand({ name: 'sessions.get', kind: 'query', description: 'One workout session with every exercise and set. Each set has rir/rpe as stored (effortInput = the scale the user entered; the other is derived only where the RIR-based RPE scale maps one-to-one, else null) and e1rm = the set table score for working sets: {kg, reliable (≤' + RELIABLE_MAX_RTF + ' reps to failure), lowerBound (no effort logged: reps alone, real e1RM ≥ kg), repsToFailure} (Wathen on reps + RIR, total load incl. bodyweight), null for warm-ups/drops or when it cannot be estimated.',
+export const sessionsGet = defineCommand({ name: 'sessions.get', kind: 'query', description: 'One workout session with every exercise and set. Each exercise has notes (the slot note) and pinned {everywhere, plan}: the pinned notes as they were during that workout. Each set has rir/rpe as stored (effortInput = the scale the user entered; the other is derived only where the RIR-based RPE scale maps one-to-one, else null) and e1rm = the set table score for working sets: {kg, reliable (≤' + RELIABLE_MAX_RTF + ' reps to failure), lowerBound (no effort logged: reps alone, real e1RM ≥ kg), repsToFailure} (Wathen on reps + RIR, total load incl. bodyweight), null for warm-ups/drops or when it cannot be estimated.',
   input: z.object({ id: zId }), run: async ({ id }) => sessionView(await need(db.sessions.get(id), 'Session')) });
 export const sessionsList = defineCommand({ name: 'sessions.list', kind: 'query',
   description: 'Finished workout sessions between two dates (inclusive), newest first: id, name, date, duration, setsDone (working sets, counted like sessions.summary totals.workingSets: a left+right pair is 1, drop steps fold in, warm-ups excluded).',
@@ -503,7 +552,7 @@ export const setsDelete = defineCommand({ name: 'sets.delete', kind: 'action', d
 
 // ---------------- history & analysis ----------------
 export const exerciseHistory = defineCommand({ name: 'exercises.history', kind: 'query',
-  description: 'Every session an exercise was done in (optionally within dates): date, sets, and the best estimated 1RM per session (working sets; Wathen on reps-to-failure = reps + RIR, same as the set table; "reliable" false when >' + RELIABLE_MAX_RTF + ' reps to failure, "lowerBound" true when that set had no effort logged). Use for progress questions.',
+  description: 'Every session an exercise was done in (optionally within dates): date, pinned (the pinned notes {everywhere, plan} that applied then), sets, and the best estimated 1RM per session (working sets; Wathen on reps-to-failure = reps + RIR, same as the set table; "reliable" false when >' + RELIABLE_MAX_RTF + ' reps to failure, "lowerBound" true when that set had no effort logged). Use for progress questions.',
   input: z.object({ exerciseId: zId, from: zDate.optional(), to: zDate.optional() }),
   run: async ({ exerciseId, from, to }) => {
     const sets = await db.sets.where('exerciseId').equals(exerciseId).filter((x) => alive(x) && !!x.doneAt).toArray();
@@ -518,7 +567,8 @@ export const exerciseHistory = defineCommand({ name: 'exercises.history', kind: 
         const est = setE1rm(l);
         if (est && (!best || est.kg > best.kg)) best = est;
       }
-      out.push({ sessionId: sid, date, e1rmKg: best ? Math.round(best.kg * 10) / 10 : null, reliable: best?.reliable ?? null, lowerBound: best?.lowerBound ?? null,
+      const pin = (await pinnedNotes([exerciseId], sess.planId, noteTimeOf(sess)))[exerciseId];
+      out.push({ sessionId: sid, date, pinned: pin, e1rmKg: best ? Math.round(best.kg * 10) / 10 : null, reliable: best?.reliable ?? null, lowerBound: best?.lowerBound ?? null,
         sets: list.sort(setOrder).map((l) => ({ kind: l.kind, setNo: l.setNo, side: l.side, loadKg: l.loadKg, totalKg: totalLoadKg(l.loadType, l.loadKg, l.bodyweightKg), reps: l.reps, rir: l.rir, rpe: l.rpe, e1rm: setE1rmView(l) })) });
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -671,7 +721,7 @@ export const sessionsStreak = defineCommand({ name: 'sessions.streak', kind: 'qu
 export const sessionsRate = defineCommand({ name: 'sessions.rate', kind: 'action',
   description: 'Save the post-workout survey on a session (every field optional and skippable; only given fields change, null clears one). ' +
     'sessionRpe: how hard the whole session was on the CR-10 scale, 0 (rest) … 10 (maximal), Foster et al. 2001 session RPE, ideally ~30 min after; a different scale from per-set RPE. ' +
-    'sleep: last night\'s sleep bad|ok|good. soreness: how the body felt going in, fresh|normal|beat (beat-up / sore). note: free text, stored as the session notes. ' +
+    'sleep: last night\'s sleep (the night before the workout) bad|ok|good. soreness: how the body felt BEFORE the workout (going in, not after), relative to a usual training day: fresh (better recovered than usual) | normal | beat (sore / run down). note: free text, stored as the session notes. ' +
     'Stamps ratedAt. Returns the saved answers.',
   input: z.object({ id: zId,
     sessionRpe: z.number().int().min(0).max(10).nullable().optional().describe('Session RPE, CR-10 0–10'),

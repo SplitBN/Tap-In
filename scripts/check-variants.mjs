@@ -76,5 +76,18 @@ for (const [k, members] of groups) {
   check(`group ${k} has one base`, members.filter((m) => !m.variant).length === 1);
 }
 
+// ---- semi-neutral grip + user-named (custom) variations ----
+eq('db row semi-neutral name', name('bent-over-row', 'dumbbell', { grip: 'semi-neutral' }), 'Bent-Over Row · Semi-Neutral Grip');
+eq('one-arm row base is neutral', storedVariant(G('one-arm-row', 'dumbbell'), { grip: 'neutral' }), undefined);
+eq('one-arm row overhand', name('one-arm-row', 'dumbbell', { grip: 'overhand' }), 'One-Arm Row · Overhand Grip');
+eq('query semi neutral', variantFromQuery('semi neutral db row'), { grip: 'semi-neutral' });
+eq('query neutral stays neutral', variantFromQuery('neutral grip row'), { grip: 'neutral' });
+eq('custom on the base', name('one-arm-row', 'dumbbell', { custom: 'Elbows flared' }), 'One-Arm Row · Elbows flared');
+eq('custom + grip', name('bent-over-row', 'dumbbell', { grip: 'semi-neutral', custom: 'Chest on bench' }), 'Bent-Over Row · Semi-Neutral Grip, Chest on bench');
+check('custom is its own variant', variantKey(G('one-arm-row', 'dumbbell'), { custom: 'Elbows flared' }) !== variantKey(G('one-arm-row', 'dumbbell'), undefined));
+check('custom key ignores case and spaces', variantKey(G('one-arm-row', 'dumbbell'), { custom: ' elbows  FLARED ' }) === variantKey(G('one-arm-row', 'dumbbell'), { custom: 'Elbows flared' }));
+check('chip tap drops custom', withAxis(G('one-arm-row', 'dumbbell'), { grip: 'neutral', custom: 'x' }, 'grip', 'overhand').custom === undefined);
+check('one-arm row seeded with its family', list.some((e) => e.name === 'One-Arm Row' && e.equipment === 'dumbbell' && e.family === 'one-arm-row'));
+
 if (fails.length) { console.error('check-variants failed:\n  ' + fails.join('\n  ')); process.exit(1); }
 console.log(`check-variants: ok (${groups.size} variant groups)`);
