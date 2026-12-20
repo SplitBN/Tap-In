@@ -194,9 +194,10 @@ Replaces the planned daily check-in: the survey is asked once, right after a wor
   - *Nth workout* = 1 + finished workouts that started before this one. *Week streak* = Monday-start weeks in a row with a workout, counting back from this session's week. Both are as of the session, so a past summary never changes. `sessions.streak` gives the current streak (a week with no workout yet doesn't break it until it's over).
 - **Layout (2026-11-16, modelled on docs/design-refs/alpha-workout-summary.png):** badge, stat strip (Nth workout · duration · streak), a quiet line with sets · volume · % vs last time, exercise rows (tap for best set, est. 1RM, records), sort by workout order / most improved, muscle rows (share % · sets · this week), then the survey.
 - **Survey** (`sessions.rate`, feature switch "Post-workout survey", on by default): one tap each, all skippable, saved as you tap:
-  1. Effort: session RPE on the CR-10 scale, 0–10 (Foster et al. 2001). Different from the per-set RIR-based RPE.
-  2. Sleep last night: bad / ok / good.
-  3. Body: fresh / normal / beat up.
+  1. "How hard was the whole workout?" Session RPE on the CR-10 scale, 0–10 (Foster et al. 2001). Different from the per-set RIR-based RPE.
+  2. "How did you sleep last night?" bad / ok / good (the night before the workout).
+  3. "How did your body feel going in?" fresh / normal / beat up: before the workout, not after; normal = a usual training day.
+  Each question has an (i) with what it means and why it is asked (2026-12-20: reworded from "Effort / Sleep last night / Body"; stored values unchanged).
   4. Optional note (stored as the session notes).
   Stored as raw optional fields on the session, with `ratedAt`. The summary also returns session load = session RPE × minutes (Foster's training load), so an agent can line effort, sleep and soreness up against performance later.
 
@@ -209,6 +210,18 @@ Replaces the planned daily check-in: the survey is asked once, right after a wor
   3. Otherwise **reps**: same load; each set below lo → lo, at/over hi → hi, else +1 rep, but a set at RIR 0 repeats its reps. Nothing changes → **hold**.
   Mixed weights (pyramids/back-offs) keep their shape: the same step is added to each set's own load. Extra sets beyond last time's count carry the row above. Warm-ups keep last time's numbers; drop steps are still computed from their parent set. No rep range or no history → no rule (last time's numbers). Effort: last time's RIR is greyed (and saved by a bare ✓) only on rows whose load and reps are both unchanged, so an invented effort never raises e1RM.
 - **Live progress** (`sessions.liveProgress`): the live header shows timer · working sets done / planned · volume (same counting as the summary). A ticked working set gets a badge: **PR** (all-time e1RM / weight / rep record by the summary's rules; today's earlier-ticked sets count as prior, so only the set that raised the bar gets it; never on an exercise's first time) or **↑** (beat the same set number + side of the previous session: higher e1RM or more reps at ≥ its weight). The badge pops in (spring, no bounce; opacity only with reduced motion), with a 10 ms vibration where supported (not iOS). When the last set of an exercise moves the screen on to the next exercise, the badge is already there when you come back (no pop). Computed on read, nothing stored.
+
+## Pinned exercise notes (built 2026-12-20)
+
+- Two pinned notes per exercise besides the slot's own note: **every workout** (`Exercise.pinnedNote`, `exercises.pinNote`: bench notch, seat, angle) and **this plan only** (`Plan.exerciseNotes[exerciseId]`, `plans.pinNote`: "skip if tired from squats").
+- Stored raw as dated versions (`{at, text}`, `src/lib/pinnedNotes.ts`), like dose history: a change never rewrites the past. A workout reads the version in effect at its end (edits during the workout count for it). Edits within 2 minutes coalesce unless a workout finished in between.
+- Shown: pin lines above the note in the live workout (+ a pin button), "Pinned" in the exercise menu (workout and plan editor); the exercise history cards show the setup where it changed; the live history card shows last time's setup when it differs from today's. Agent: `pinned {everywhere, plan}` in plans.list (current), sessions.get, exercises.history and progress.exercise (as it was then).
+
+## Exercise variants: additions (2026-12-20)
+
+- Grip **semi-neutral** (palms ~45°, between overhand and neutral) on dumbbell presses/rows and the chest-supported row.
+- **One-Arm Row (dumbbell)** is a variant group: neutral (base), semi-neutral, overhand, underhand.
+- **Your own variation**: a free name (`Variant.custom`, ≤ 40 chars) on top of the chosen grip/width/handle ("Elbows flared"); its own record and history like every variant.
 
 ## Decisions (2026-11-15)
 

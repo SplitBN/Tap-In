@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ExerciseEditor, ExercisePicker } from '../components/ExercisePicker';
 import { ExerciseMenu } from '../components/ExerciseMenu';
+import { PinnedSheet, usePinned } from '../components/PinnedNotes';
 import { ExThumb } from '../components/ExThumb';
 import { exerciseLabel, equipmentTag } from '../lib/equipment';
 import { Icon } from '../components/Icon';
@@ -33,9 +34,11 @@ export function WorkoutEditorPage() {
   const [picking, setPicking] = useState<null | { replaceKey?: string }>(null);
   const [menuKey, setMenuKey] = useState<string>();
   const [lastKey, setLastKey] = useState<string>(); // keeps the sheet's content while it animates out
-  const [sub, setSub] = useState<'info' | 'editEx' | null>(null);
+  const [sub, setSub] = useState<'info' | 'editEx' | 'pin' | null>(null);
   const [more, setMore] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const pinnedEx = workout?.items.find((i) => i.key === (menuKey ?? lastKey))?.exerciseId;
+  const pinned = usePinned(pinnedEx, workout?.planId);
 
   if (!workout || !alive(workout)) return null;
   const t = { workoutId: workout.id };
@@ -131,8 +134,10 @@ export function WorkoutEditorPage() {
           onEditEx={() => setSub('editEx')}
           onAdd={() => { setMenuKey(undefined); setPicking({}); }}
           onReplace={() => { setMenuKey(undefined); setPicking({ replaceKey: current.key }); }}
-          onRemove={() => remove(current, curIdx)} />
+          onRemove={() => remove(current, curIdx)}
+          pinnedText={[pinned?.everywhere, pinned?.plan].filter(Boolean).join(' · ')} onPin={() => setSub('pin')} />
       )}
+      {current && <PinnedSheet open={!!menuKey && sub === 'pin'} onClose={() => setSub(null)} exerciseId={current.exerciseId} planId={workout.planId} pinned={pinned} />}
       <Sheet open={!!menuKey && sub === 'info'} onClose={() => setSub(null)} title={ex && exerciseLabel(ex)}>
         {ex && <ExerciseInfo ex={ex} />}
       </Sheet>

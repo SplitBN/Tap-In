@@ -21,7 +21,7 @@ export function repsText(it: Pick<WorkoutItem, 'repsMin' | 'repsMax'>) {
 }
 
 export function ExerciseMenu({ open, onClose, item, ex, settings, nextEx, linked, canLeft, canRight,
-  onChange, onSuperset, onReplace, onVariant, onRemove, onInfo, onEditEx, onMove, onAdd, initialSub }: {
+  onChange, onSuperset, onReplace, onVariant, onRemove, onInfo, onEditEx, onMove, onAdd, initialSub, pinnedText, onPin }: {
   open: boolean; onClose: () => void; item: WorkoutItem; ex?: Exercise; settings: Settings;
   /** the exercise after this one (superset partner), undefined when this is the last */
   nextEx?: Exercise | null; linked: boolean; canLeft: boolean; canRight: boolean;
@@ -31,6 +31,8 @@ export function ExerciseMenu({ open, onClose, item, ex, settings, nextEx, linked
   onInfo: () => void; onEditEx: () => void; onMove: (d: -1 | 1) => void; onAdd: () => void;
   /** open straight on a sub-sheet (e.g. the reps target from the exercise header) */
   initialSub?: Sub;
+  /** pinned notes (every workout / this plan), shown and edited from here when onPin is given */
+  pinnedText?: string; onPin?: () => void;
 }) {
   const headId = useId();
   const [sub, setSub] = useState<Sub>(null);
@@ -79,6 +81,12 @@ export function ExerciseMenu({ open, onClose, item, ex, settings, nextEx, linked
           </div>
 
           <div className="group">
+            {onPin && (
+              <button className="am-row pressable" onClick={onPin} aria-haspopup="dialog">
+                <Icon name="pin" />
+                <span className="grow ellipsis">{pinnedText ? <>Pinned<span className="am-sub ellipsis">{pinnedText}</span></> : 'Pin a note'}</span>
+              </button>
+            )}
             <button className="am-row pressable" onClick={() => setSub('note')} aria-haspopup="dialog">
               <Icon name="note" />
               <span className="grow ellipsis">{item.notes ? <>Note<span className="am-sub ellipsis">{item.notes}</span></> : 'Add note'}</span>

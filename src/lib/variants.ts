@@ -7,21 +7,27 @@
 // the commands in src/api and the UI.
 
 export type Width = 'close' | 'medium' | 'wide';
-export type Grip = 'overhand' | 'underhand' | 'neutral' | 'mixed';
+export type Grip = 'overhand' | 'semi-neutral' | 'underhand' | 'neutral' | 'mixed';
 export type Attachment = 'straight-bar' | 'ez-bar' | 'bar' | 'rope' | 'v-handle' | 'single-handle';
-export interface Variant { width?: Width; grip?: Grip; attachment?: Attachment }
-export type Axis = keyof Variant;
+/** custom: the user's own name for a variation the axes can't express ("Elbows flared", "Fat grips"); its own record and history. */
+export interface Variant { width?: Width; grip?: Grip; attachment?: Attachment; custom?: string }
+export type Axis = 'width' | 'grip' | 'attachment';
+/** A variant with every axis of its group filled in (custom only when there is one). */
+export type FullVariant = Required<Pick<Variant, Axis>> & { custom?: string };
+/** Longest custom variation name. */
+export const CUSTOM_MAX = 40;
+export const cleanCustom = (c: string | undefined | null) => (c ?? '').replace(/\s+/g, ' ').trim().slice(0, CUSTOM_MAX) || undefined;
 export const AXES: Axis[] = ['width', 'grip', 'attachment'];
 
 export const OPTIONS: { width: Width[]; grip: Grip[]; attachment: Attachment[] } = {
   width: ['close', 'medium', 'wide'],
-  grip: ['overhand', 'underhand', 'neutral', 'mixed'],
+  grip: ['overhand', 'semi-neutral', 'underhand', 'neutral', 'mixed'],
   attachment: ['bar', 'straight-bar', 'ez-bar', 'rope', 'v-handle', 'single-handle'],
 };
 export const AXIS_LABEL: Record<Axis, string> = { width: 'Width', grip: 'Grip', attachment: 'Handle' };
 /** Words used in composed names ("Lat Pulldown · Close Neutral"). */
 export const LABEL: Record<string, string> = {
-  close: 'Close', medium: 'Medium', wide: 'Wide', overhand: 'Overhand', underhand: 'Underhand', neutral: 'Neutral', mixed: 'Mixed',
+  close: 'Close', medium: 'Medium', wide: 'Wide', overhand: 'Overhand', 'semi-neutral': 'Semi-Neutral', underhand: 'Underhand', neutral: 'Neutral', mixed: 'Mixed',
   bar: 'Bar', 'straight-bar': 'Straight Bar', 'ez-bar': 'EZ Bar', rope: 'Rope', 'v-handle': 'V-Handle', 'single-handle': 'Single Handle',
 };
 /** Short chip labels. */
@@ -29,7 +35,7 @@ export const CHIP: Record<string, string> = { ...LABEL, 'straight-bar': 'Straigh
 /** Other words people type for an option (search). */
 export const WORDS: Record<string, string[]> = {
   close: ['close', 'narrow', 'grip'], medium: ['medium', 'shoulder width'], wide: ['wide', 'grip'],
-  overhand: ['overhand', 'pronated'], underhand: ['underhand', 'reverse', 'supinated'], neutral: ['neutral', 'hammer', 'parallel'], mixed: ['mixed'],
+  overhand: ['overhand', 'pronated'], 'semi-neutral': ['semi neutral', 'semi pronated', 'semi supinated', 'angled', 'in between'], underhand: ['underhand', 'reverse', 'supinated'], neutral: ['neutral', 'hammer', 'parallel'], mixed: ['mixed'],
   bar: ['bar'], 'straight-bar': ['straight bar'], 'ez-bar': ['ez bar'], rope: ['rope'], 'v-handle': ['v bar', 'vbar', 'v handle', 'v grip'],
   'single-handle': ['single handle', 'd handle'],
 };
@@ -52,7 +58,8 @@ export interface Family {
 }
 
 const BAR_WIDTH: Group = { axes: ['width'], defaults: { width: 'medium' } };
-const DB_GRIP: Group = { axes: ['grip'], defaults: { grip: 'overhand' }, options: { grip: ['overhand', 'neutral'] } };
+// semi-neutral = palms angled ~45°, between overhand and neutral (how many people row and press with dumbbells)
+const DB_GRIP: Group = { axes: ['grip'], defaults: { grip: 'overhand' }, options: { grip: ['overhand', 'semi-neutral', 'neutral'] } };
 const PRESS = { barbell: BAR_WIDTH, 'smith machine': BAR_WIDTH, dumbbell: DB_GRIP };
 const PULL_UP: Group = { axes: ['width', 'grip'], defaults: { width: 'medium', grip: 'overhand' } };
 const HANDLES: Group = { axes: ['width', 'grip'], defaults: { width: 'close', grip: 'neutral' }, options: { grip: ['overhand', 'underhand', 'neutral'] } };
@@ -81,7 +88,8 @@ export const FAMILIES: Record<string, Family> = {
   'seated-row': { name: 'Seated Row', groups: { machine: { ...HANDLES, defaults: { width: 'medium', grip: 'neutral' } } } },
   't-bar-row': { name: 'T-Bar Row', groups: { barbell: HANDLES } },
   'chest-supported-t-bar-row': { name: 'Chest-Supported T-Bar Row', groups: { machine: HANDLES } },
-  'chest-supported-row': { name: 'Chest-Supported Row', groups: { dumbbell: { axes: ['grip'], defaults: { grip: 'neutral' }, options: { grip: ['neutral', 'overhand'] } } } },
+  'chest-supported-row': { name: 'Chest-Supported Row', groups: { dumbbell: { axes: ['grip'], defaults: { grip: 'neutral' }, options: { grip: ['neutral', 'semi-neutral', 'overhand'] } } } },
+  'one-arm-row': { name: 'One-Arm Row', groups: { dumbbell: { axes: ['grip'], defaults: { grip: 'neutral' }, options: { grip: ['neutral', 'semi-neutral', 'overhand', 'underhand'] } } } },
   'bent-over-row': { name: 'Bent-Over Row', groups: {
     barbell: { axes: ['grip'], defaults: { grip: 'overhand' }, options: { grip: ['overhand', 'underhand'] } },
     'smith machine': { axes: ['grip'], defaults: { grip: 'overhand' }, options: { grip: ['overhand', 'underhand'] } },
@@ -125,7 +133,7 @@ const freeAttachment = (g: Group, v: Variant) => optionsOf(g, 'attachment').find
 /** Fill defaults, apply what an attachment implies, and validate. Throws with the allowed values on a bad input.
  *  A width/grip given without a handle moves a default handle that can't take it to one that can ({ width: 'wide' } on a
  *  V-handle row → bar); a handle and a width/grip that contradict each other (V-handle + wide) are refused. */
-export function normalizeVariant(g: Group, v: Variant | undefined): Required<Variant> {
+export function normalizeVariant(g: Group, v: Variant | undefined): FullVariant {
   const out: Record<string, string> = {};
   for (const a of AXES) {
     const val = v?.[a];
@@ -144,11 +152,14 @@ export function normalizeVariant(g: Group, v: Variant | undefined): Required<Var
     const allowed = optionsOf(g, a);
     if (!allowed.includes(out[a])) throw new Error(`${a} "${out[a]}" is not offered here (allowed: ${allowed.join(', ')})`);
   }
-  return out as Required<Variant>;
+  const custom = cleanCustom(v?.custom);
+  if (custom) out.custom = custom;
+  return out as FullVariant;
 }
 /** The chip sheet's selection after tapping one chip: a width/grip the current handle can't take moves the handle to one that can. */
-export function withAxis(g: Group, current: Variant, axis: Axis, value: string): Required<Variant> {
+export function withAxis(g: Group, current: Variant, axis: Axis, value: string): FullVariant {
   const next = { ...current, [axis]: value } as Variant;
+  delete next.custom; // the chips describe the standard variants; a custom one is picked from the list
   if (conflicts(g, next.attachment, next)) {
     if (axis !== 'attachment') delete next.attachment; // keep the tapped width/grip, change the handle
     else { const imp = IMPLIES[value as Attachment]!; if (imp.width) delete next.width; if (imp.grip) delete next.grip; } // the handle sets them
@@ -156,12 +167,16 @@ export function withAxis(g: Group, current: Variant, axis: Axis, value: string):
   return normalizeVariant(g, next);
 }
 /** Canonical comparison key of a variant within its group (base = all defaults). */
-export const variantKey = (g: Group, v: Variant | undefined) => g.axes.map((a) => normalizeVariant(g, v)[a]).join('|');
+export const variantKey = (g: Group, v: Variant | undefined) => {
+  const n = normalizeVariant(g, v);
+  return g.axes.map((a) => n[a]).join('|') + (n.custom ? `|~${n.custom.toLowerCase()}` : '');
+};
 /** What is stored on the record: only the values that differ from the base; undefined for the base itself. */
 export function storedVariant(g: Group, v: Variant | undefined): Variant | undefined {
   const n = normalizeVariant(g, v);
   const out: Variant = {};
   for (const a of g.axes) if (n[a] !== g.defaults[a]) (out as Record<string, string>)[a] = n[a];
+  if (n.custom) out.custom = n.custom;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -173,7 +188,7 @@ export function variantText(g: Group, v: Variant | undefined, family?: string) {
   const shown = (a: 'width' | 'grip') => s[a] && imp?.[a] !== s[a] && !(a === 'grip' && chinUp(family, s));
   const words = (['width', 'grip'] as const).filter(shown).map((a) => LABEL[s[a]!]);
   const grip = words.length ? words.join(' ') + (words.length === 1 ? ' Grip' : '') : '';
-  return [grip, s.attachment ? LABEL[s.attachment] : ''].filter(Boolean).join(', ');
+  return [grip, s.attachment ? LABEL[s.attachment] : '', s.custom ?? ''].filter(Boolean).join(', ');
 }
 /** Label for lists and switchers: variantText, with an underhand pull-up called a chin-up ("Chin-Up", "Chin-Up · Wide Grip"); '' for the base. */
 export function variantLabel(g: Group, v: Variant | undefined, family?: string) {
@@ -242,6 +257,7 @@ export function variantFromQuery(query: string): Variant {
   const has = (...w: string[]) => w.some((x) => q.includes(` ${x} `) || q.includes(` ${x}s `));
   if (has('close', 'narrow')) out.width = 'close'; else if (has('wide')) out.width = 'wide'; else if (has('medium')) out.width = 'medium';
   if (has('underhand', 'supinated', 'reverse grip', 'reverse')) out.grip = 'underhand';
+  else if (has('semi neutral', 'semi pronated', 'semi supinated')) out.grip = 'semi-neutral';
   else if (has('neutral', 'parallel')) out.grip = 'neutral'; else if (has('overhand', 'pronated')) out.grip = 'overhand'; else if (has('mixed')) out.grip = 'mixed';
   if (has('rope')) out.attachment = 'rope'; else if (has('v bar', 'vbar', 'v handle', 'v grip')) out.attachment = 'v-handle';
   else if (has('single handle', 'd handle')) out.attachment = 'single-handle'; else if (has('ez bar', 'ez')) out.attachment = 'ez-bar';

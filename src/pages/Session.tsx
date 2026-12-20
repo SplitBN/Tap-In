@@ -9,6 +9,8 @@ import { equipmentLabel, exerciseLabel } from '../lib/equipment';
 import { Icon } from '../components/Icon';
 import { ExerciseMenu, repsText } from '../components/ExerciseMenu';
 import { VariantSheet } from '../components/VariantSheet';
+import { PinnedLines, PinnedSheet, usePinned } from '../components/PinnedNotes';
+import { noteTimeOf } from '../lib/pinnedNotes';
 import { ExThumb } from '../components/ExThumb';
 import { MuscleMap } from '../components/MuscleMap';
 import { EffortExplainer, EffortSheet, RepsSheet, WeightSheet } from '../components/SetInputs';
@@ -84,7 +86,7 @@ export function SessionPage() {
     badged.current = new Set(now);
   }, [progress]);
 
-  const [menu, setMenu] = useState<'item' | 'session' | 'finish' | 'info' | 'editEx' | 'details' | 'variant' | null>(null);
+  const [menu, setMenu] = useState<'item' | 'session' | 'finish' | 'info' | 'editEx' | 'details' | 'variant' | 'pin' | null>(null);
   const [menuSub, setMenuSub] = useState<'reps' | undefined>(); // ⋯ sheet opened straight on the reps target
   const [picking, setPicking] = useState<null | 'add' | 'replace'>(null);
   // summary sheet: 'finish' right after finishing (Done goes Home), 'view' for a past session (Done just closes)
@@ -93,6 +95,8 @@ export function SessionPage() {
   const [surveyStep, setSurveyStep] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
   const repeat = useRepeatWorkout();
+  const curExId = session ? (session.items.find((i) => i.key === session.currentKey) ?? session.items[0])?.exerciseId : undefined;
+  const curPinned = usePinned(curExId, session?.planId ?? undefined, session?.endedAt ?? null);
 
   // stop a rest timer left over from another workout (e.g. a new one was started)
   const restSt = useRest();
@@ -200,6 +204,7 @@ export function SessionPage() {
           onAdd={() => { setMenu(null); setPicking('add'); }}
           onReplace={replaceCurrent}
           onVariant={() => setMenu('variant')}
+          onPin={() => setMenu('pin')} pinnedText={curPinned ? [curPinned.everywhere, session.planId ? curPinned.plan : null].filter(Boolean).join(' · ') : ''}
           onRemove={async () => {
             const mine = sets.filter((x) => x.itemKey === current.key);
             const doneN = mine.filter((x) => x.doneAt).length;
@@ -211,6 +216,7 @@ export function SessionPage() {
           }} />
       )}
 
+      {current && <PinnedSheet open={menu === 'pin'} onClose={() => setMenu(null)} exerciseId={current.exerciseId} planId={session.planId} pinned={curPinned} />}
       <VariantSheet open={menu === 'variant'} exercise={ex} confirm="Swap" title="Variant" onClose={() => setMenu(null)}
         onPick={async (e) => { if (current && e.id !== current.exerciseId) await run(itemsReplace, { ...t, itemKey: current.key, exerciseId: e.id }); }} />
       <Sheet open={menu === 'info'} onClose={() => setMenu(null)} title={ex && exerciseLabel(ex)}>
@@ -331,6 +337,15 @@ function ExercisePanel({ session, item, ex, sets, settings, onMenu, onSetDone, r
   replaced?: Exercise | null;
 }) {
   const prev = useLiveQuery(() => lastPerformance(ex.id, session.id), [ex.id, session.id]);
+  // pinned notes as they apply to this workout (a finished one keeps the ones it was done with)
+  const pinned = usePinned(ex.id, session.planId, session.endedAt ?? null);
+  const [pinOpen, setPinOpen] = useState(false);
+  // last time's pinned notes, shown on the history card when the setup was different then
+  const prevPinned = usePinned(prev?.session ? ex.id : undefined, prev?.session?.planId, prev?.session ? noteTimeOf(prev.session) : null);
+  const setupThen = prevPinned && pinned && prev?.session ? [
+    prevPinned.everywhere !== pinned.everywhere ? prevPinned.everywhere ?? 'no pinned note' : null,
+    prev.session.planId === session.planId && prevPinned.plan !== pinned.plan ? prevPinned.plan ?? 'no plan note' : null,
+  ].filter(Boolean).join(' · ') : '';
   const bw = useLiveQuery(() => latestBodyweightKg(), []);
   const [weightFor, setWeightFor] = useState<Row | null>(null);
   const [effortFor, setEffortFor] = useState<Row | null>(null);
@@ -495,7 +510,14 @@ function ExercisePanel({ session, item, ex, sets, settings, onMenu, onSetDone, r
         {ex.loadType !== 'weighted' && bw == null && <span className="tag warn" title="No bodyweight logged: log a weigh-in for accurate volume"><Icon name="scale" size={12} stroke={2.2} /><span aria-hidden>BW?</span><span className="sr-only">No bodyweight logged</span></span>}
       </div>
       {replaced !== undefined && <p className="muted" style={{ margin: '10px 2px 0', fontSize: '0.875rem' }}>Replaced{replaced ? ` by ${exerciseLabel(replaced)}` : ''}. Its done sets stay here.</p>}
-      <NoteLine value={item.notes} onSave={(notes) => run(itemsUpdate, { sessionId: session.id, itemKey: item.key, patch: { notes: notes ?? null } })} />
+      <PinnedLines pinned={pinned} planned={!!session.planId} onEdit={() => setPinOpen(true)} />
+      <div className="row" style={{ gap: 4 }}>
+        <NoteLine value={item.notes} onSave={(notes) => run(itemsUpdate, { sessionId: session.id, itemKey: item.key, patch: { notes: notes ?? null } })} />
+        {!pinned?.everywhere && !(session.planId && pinned?.plan) && (
+          <button className="icon-btn" style={{ color: "var(--role, var(--accent))" }} aria-label="Pin a note (bench angle, seat…)" onClick={() => setPinOpen(true)}><Icon name="pin" size={18} /></button>
+        )}
+      </div>
+      <PinnedSheet open={pinOpen} onClose={() => setPinOpen(false)} exerciseId={ex.id} planId={session.planId} pinned={pinned} />
       {warmN > 0 && (
         <button className="chip warm-chip" aria-expanded={showWarm} onClick={() => setShowWarm(!showWarm)}>
           <span className="num">{plural(warmN, 'warm-up set', 'warm-up sets')}</span>
@@ -589,6 +611,7 @@ function ExercisePanel({ session, item, ex, sets, settings, onMenu, onSetDone, r
           <Icon name="chart" size={16} />
           <Icon name="chevronRight" size={16} />
         </div>
+        {setupThen && <div className="hc-pin"><Icon name="pin" size={13} /><span className="sr-only">Pinned note then: </span>{setupThen}</div>}
         {!!prev?.sets.length && (
           <div className="set-grid set-row ghost hc-cols" data-effort={effortOn} data-score={scoreOn} aria-hidden>
             <span className="set-no">#</span><span className="cell">{loadLabel}</span><span className="cell">reps</span>{effortOn && <span className="cell">{settings.effortMode}</span>}{scoreOn && <span className="cell" style={{ textTransform: 'none' }}>e1RM</span>}<span />

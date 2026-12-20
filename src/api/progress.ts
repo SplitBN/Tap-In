@@ -11,6 +11,7 @@ import { exerciseUsage, searchExercises } from '../db/exerciseSearch';
 import { dateKey, keyToDate } from '../lib/nutrition';
 import { exerciseLabel } from '../lib/equipment';
 import { groupOf, variantLabel } from '../lib/variants';
+import { noteAt, noteTimeOf } from '../lib/pinnedNotes';
 import { e1rm, RELIABLE_MAX_RTF } from '../lib/science';
 import { e10rm, GAP_DAYS, runningBest, weeklyBuckets } from '../lib/series';
 import {
@@ -115,7 +116,7 @@ function mergeEntries(list: ExEntry[], loadType: LoadType): ExEntry[] {
 // ---------------- progress.exercise ----------------
 export const progressExercise = defineCommand({ name: 'progress.exercise', kind: 'query',
   description: 'Progress of one exercise over time: one row per finished session (optionally within from/to dates, oldest first) and all-time records. ' +
-    'Per session: workingSets, volumeKg (Σ total load × reps of working sets + drop steps, warm-ups excluded), bestSet (working set with the highest e1RM: Wathen on reps-to-failure = reps + RIR; ' +
+    'Per session: pinned {everywhere, plan} = the pinned notes (setup, e.g. bench angle) that applied in that workout, workingSets, volumeKg (Σ total load × reps of working sets + drop steps, warm-ups excluded), bestSet (working set with the highest e1RM: Wathen on reps-to-failure = reps + RIR; ' +
     `e1rmKg null when it cannot be estimated, e.g. a bodyweight lift with no weigh-in; e1rmReliable false past ${RELIABLE_MAX_RTF} reps to failure; e1rmLowerBound true when no effort was logged (reps alone, so the real e1RM is at least this)), heaviest (heaviest` + ' working set on the logged-load axis: ' +
     'the weight; added weight for bodyweight lifts; least assistance for assisted), mostReps (most reps in one working set), prs (all-time PRs set that session, same rules as sessions.summary), ' +
     'trend up|same|down|new vs the previous session, and the raw sets (each with e1rm: {kg, reliable, lowerBound, repsToFailure} for working sets, null otherwise — the set table score). Loads are kg; totalKg includes bodyweight for bodyweight/assisted lifts. ' +
@@ -127,8 +128,15 @@ export const progressExercise = defineCommand({ name: 'progress.exercise', kind:
     const { ex, memberIds, mine } = liftEntries(entries, exMap, exerciseId, family);
     const g = groupOf(ex);
     const ids = new Set(memberIds);
+    const plans = new Map((await db.plans.toArray()).map((p) => [p.id, p]));
+    // the pinned notes that applied in that workout, so a load is read against the setup it was done with
+    const pinnedThen = (e: ExEntry) => {
+      const t = noteTimeOf(e.session);
+      const one = (id: string) => ({ everywhere: noteAt(exMap[id]?.pinnedNote, t), plan: e.session.planId ? noteAt(plans.get(e.session.planId)?.exerciseNotes?.[id], t) : null });
+      return one(e.raw[0]?.exerciseId ?? e.exerciseId);
+    };
     const row = (e: ExEntry) => ({
-      exerciseIds: [...new Set(e.raw.map((x) => x.exerciseId))],
+      exerciseIds: [...new Set(e.raw.map((x) => x.exerciseId))], pinned: pinnedThen(e),
       sessionId: e.session.id, name: e.session.name, date: dateKey(e.session.startedAt), startedAt: new Date(e.session.startedAt).toISOString(),
       workingSets: e.working, volumeKg: r1(e.volume), bestSet: bestOut(e.best), heaviest: heaviest(e.sets), mostReps: mostReps(e.sets),
       prs: prsOut(e.prs), prCount: prCount(e.prs), trend: e.trend,

@@ -7,7 +7,7 @@ import { exercisesFamily, exercisesVariant } from '../api/gym';
 import type { Exercise } from '../db/types';
 import { equipmentTag } from '../lib/equipment';
 import { plural } from '../lib/format';
-import { AXIS_LABEL, CHIP, composeName, FAMILIES, groupOf, normalizeVariant, optionsOf, variantKey, withAxis, type Axis, type Variant } from '../lib/variants';
+import { AXIS_LABEL, CHIP, CUSTOM_MAX, composeName, FAMILIES, groupOf, normalizeVariant, optionsOf, variantKey, withAxis, type Axis, type Variant } from '../lib/variants';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -22,8 +22,9 @@ export function VariantSheet({ open, onClose, exercise, onPick, confirm = 'Add',
   // the current variant in a session) and never leaks into the next family opened
   const [sel, setSel] = useState<{ id?: string; v: Variant }>({ v: {} });
   const [busy, setBusy] = useState(false);
+  const [own, setOwn] = useState('');
   const [was, setWas] = useState(false);
-  if (open !== was) { setWas(open); if (!open) setSel({ v: {} }); }
+  if (open !== was) { setWas(open); if (!open) { setSel({ v: {} }); setOwn(''); } }
   if (!exercise || !g) return null;
   // ignore a family result still loading for the previously opened exercise
   const fam = famRaw && famRaw.family === exercise.family && famRaw.equipment === exercise.equipment ? famRaw : null;
@@ -77,6 +78,17 @@ export function VariantSheet({ open, onClose, exercise, onPick, confirm = 'Add',
             </div>
           </div>
         ))}
+
+        {/* the user's own variation on top of the chips above ("Elbows flared"): its own record and history */}
+        <div className="field">
+          <span id="vx-own">Your own variation</span>
+          <div className="row" style={{ gap: 8 }}>
+            <input className="input grow" aria-labelledby="vx-own" value={own} maxLength={CUSTOM_MAX} placeholder="e.g. Elbows flared, fat grips"
+              onChange={(e) => setOwn(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && own.trim()) void pick({ ...current, custom: own.trim() }); }} />
+            <button className="btn" disabled={busy || !own.trim()} onClick={() => pick({ ...current, custom: own.trim() })}>{confirm}</button>
+          </div>
+          <span className="faint t-13">Uses the grip / width / handle chosen above. Gets its own history, so loads stay comparable.</span>
+        </div>
 
         <div className="row" style={{ gap: 10, padding: '0 6px' }}>
           <span className="grow ellipsis" style={{ fontWeight: 600 }}>{name}</span>

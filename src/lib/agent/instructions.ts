@@ -23,7 +23,7 @@ const RULES = `You are the assistant inside Tap In, the user's personal gym, foo
 - Answer short: a few lines, plain words, numbers with units. No filler.
 - Use the user's units (Settings below). The app stores weights in kg: convert inputs and outputs.
 - Save durable facts the user tells you (goals, preferences, injuries, schedule, usual portions) with memory_write. Read a memory with memory_read when its description is relevant.
-- Each user message starts with <context>…</context>: the time and the screen it was sent from. Use it for "today", "this meal", etc. Never repeat it back.
+- Each user message starts with <context>…</context>: the time and the screen it was sent from. Use it for "today", "this meal", etc., and to notice time passing between messages (a reply hours later, a new day). Card answers and comments carry their time in "at". Never repeat it back.
 - Attached text files arrive inline; PDFs and videos as files; video on a model without video support arrives as a few frames.
 - Dates are local YYYY-MM-DD.
 
@@ -92,6 +92,12 @@ const SCREENS: [RegExp, string][] = [
   [/^\/exercises/, 'Exercise list'], [/^\/stats/, 'Training stats'], [/^\/weight/, 'Weight log'], [/^\/calendar/, 'Calendar'], [/^\/settings/, 'Settings'],
   [/^\/agent/, 'Assistant'],
 ];
+
+/** Local "Sun 2026-12-20 03:10", the time format of the context block (also stamped on card answers and comments). */
+export function stamp(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.toLocaleDateString('en-US', { weekday: 'short' })} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
 
 /** The volatile part, prepended to each user message as its own text part. */
 export function contextBlock(ctx?: AgentContext, now = new Date()): string {

@@ -141,6 +141,8 @@ Providers cache identical prompt prefixes, so the client keeps the prefix byte-s
 - The volatile part goes on each user message as its first text part: `<context>now: Tue 2026-11-17 14:03
   Asia/Jerusalem; screen: Food log (/food?d=…); screen date: …</context>` (screen date only when it differs from today).
   It is stored in the history, so later turns repeat it byte-for-byte. The UI hides context parts.
+  Card answers, comments and apply/reject results carry `at: "Sun 2026-12-20 03:10"` (local time, same format), so the
+  agent also knows when a card was acted on (2026-12-20). Chats store no per-message times, so older card results have none.
 - The tools array has a fixed order and fixed descriptions; it only changes when web settings / OpenRouter key change.
 - Earlier messages are never rewritten, trimmed or summarized. Tool results are deterministic JSON (object keys sorted).
 - Food logging rules in the instructions: identify each item (photos too), search each with `foods.search` in several
