@@ -5,7 +5,7 @@ import { createPlan, createWorkout, finishSession, latestBodyweightKg, newItem, 
 import { getSettings, updateSettings } from '../db/settings';
 import type { Exercise, NoteVersion, Session, SetLog, SurveyBody, SurveySleep, Workout, WorkoutItem } from '../db/types';
 import { currentNote, noteAt, noteTimeOf, withNote } from '../lib/pinnedNotes';
-import { normalizeSupersets, toggleSupersetWithNext } from '../components/ItemSettings';
+import { normalizeSupersets, toggleSupersetWithNext } from '../lib/supersets';
 import { defaultStepKg, e1rm, progressionTarget, RELIABLE_MAX_RTF, rirToRpe, rpeToRir, setE1rm, snappedStepKg, totalLoadKg, TARGET_RIR } from '../lib/science';
 import { exerciseUsage, searchExercises } from '../db/exerciseSearch';
 import { dateKey, keyToDate } from '../lib/nutrition';
@@ -166,11 +166,18 @@ async function lastFinishedEnd() {
   return s?.endedAt ?? 0;
 }
 /** The pinned notes that applied to these exercises at time `ts` (null = now): everywhere + in plan `planId`. */
-export async function pinnedNotes(exerciseIds: string[], planId: string | undefined, ts: number | null) {
-  const exs = await db.exercises.bulkGet(exerciseIds);
-  const plan = planId ? await db.plans.get(planId) : undefined;
-  const pick = (v: NoteVersion[] | undefined) => (ts == null ? currentNote(v) : noteAt(v, ts));
-  return Object.fromEntries(exerciseIds.map((id, i) => [id, { everywhere: pick(exs[i]?.pinnedNote), plan: pick(plan?.exerciseNotes?.[id]) }]));
+export const pinnedNotes = (exerciseIds: string[], planId: string | undefined, ts: number | null) => pinnedNotesReader()(exerciseIds, planId, ts);
+/** pinnedNotes with the exercises and plans it reads kept, for loops over many sessions. */
+export function pinnedNotesReader() {
+  const exs = new Map<string, Promise<NoteVersion[] | undefined>>();
+  const plans = new Map<string, Promise<Record<string, NoteVersion[]> | undefined>>();
+  return async (exerciseIds: string[], planId: string | undefined, ts: number | null) => {
+    for (const id of exerciseIds) if (!exs.has(id)) exs.set(id, db.exercises.get(id).then((e) => e?.pinnedNote));
+    if (planId && !plans.has(planId)) plans.set(planId, db.plans.get(planId).then((p) => p?.exerciseNotes));
+    const planNotes = planId ? await plans.get(planId) : undefined;
+    const pick = (v: NoteVersion[] | undefined) => (ts == null ? currentNote(v) : noteAt(v, ts));
+    return Object.fromEntries(await Promise.all(exerciseIds.map(async (id) => [id, { everywhere: pick(await exs.get(id)), plan: pick(planNotes?.[id]) }] as const)));
+  };
 }
 export type PinnedNotes = Awaited<ReturnType<typeof pinnedNotes>>[string];
 
@@ -558,8 +565,10 @@ export const exerciseHistory = defineCommand({ name: 'exercises.history', kind: 
     const sets = await db.sets.where('exerciseId').equals(exerciseId).filter((x) => alive(x) && !!x.doneAt).toArray();
     const bySession = new Map<string, SetLog[]>(); sets.forEach((s) => bySession.set(s.sessionId, [...(bySession.get(s.sessionId) ?? []), s]));
     const out = [];
+    const pins = pinnedNotesReader();
+    const sessions = new Map((await db.sessions.bulkGet([...bySession.keys()])).filter((x): x is Session => !!x).map((x) => [x.id, x]));
     for (const [sid, list] of bySession) {
-      const sess = await db.sessions.get(sid); if (!sess || !alive(sess)) continue;
+      const sess = sessions.get(sid); if (!sess || !alive(sess)) continue;
       const date = dateKey(sess.startedAt); if ((from && date < from) || (to && date > to)) continue;
       let best: { kg: number; reliable: boolean; lowerBound: boolean } | null = null;
       for (const l of list) {
@@ -567,7 +576,7 @@ export const exerciseHistory = defineCommand({ name: 'exercises.history', kind: 
         const est = setE1rm(l);
         if (est && (!best || est.kg > best.kg)) best = est;
       }
-      const pin = (await pinnedNotes([exerciseId], sess.planId, noteTimeOf(sess)))[exerciseId];
+      const pin = (await pins([exerciseId], sess.planId, noteTimeOf(sess)))[exerciseId];
       out.push({ sessionId: sid, date, pinned: pin, e1rmKg: best ? Math.round(best.kg * 10) / 10 : null, reliable: best?.reliable ?? null, lowerBound: best?.lowerBound ?? null,
         sets: list.sort(setOrder).map((l) => ({ kind: l.kind, setNo: l.setNo, side: l.side, loadKg: l.loadKg, totalKg: totalLoadKg(l.loadType, l.loadKg, l.bodyweightKg), reps: l.reps, rir: l.rir, rpe: l.rpe, e1rm: setE1rmView(l) })) });
     }

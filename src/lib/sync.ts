@@ -74,6 +74,10 @@ export async function signInWithPairCode(apiBase: string, code: string) {
 }
 export const createPairCode = () => api<{ code: string; expiresAt: number }>('/auth/pair', { method: 'POST' });
 export const createInvite = () => api<{ code: string }>('/invites', { method: 'POST' });
+/** Outside AI apps connected over MCP (server/src/mcp): list and disconnect. */
+export type AiConnection = { id: string; name: string; connectedAt: number; lastUsed: number | null };
+export const listAiConnections = () => api<{ connections: AiConnection[] }>('/mcp/connections').then((r) => r.connections);
+export const revokeAiConnection = (id: string) => api<{ ok: true }>('/mcp/connections/revoke', { method: 'POST', body: JSON.stringify({ id }) });
 export async function signOut() {
   try { await api('/auth/logout', { method: 'POST' }); } catch { /* offline: forget locally anyway */ }
   await db.meta.delete('account');
