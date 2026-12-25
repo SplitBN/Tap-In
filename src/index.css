@@ -1029,6 +1029,8 @@ body:has(.fab) .toast-wrap { bottom: calc(var(--tab-h) + max(10px, calc(var(--sa
 .tile svg { color: var(--text-3); flex: none; }
 /* Search · Scan · Photo: three across, icon over label so each fits on a phone */
 .tile-pair.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tile-pair.quad { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tile-pair.quad .tile { flex-direction: column; gap: 6px; min-height: 72px; padding: 10px 4px; font-size: var(--fs-15, 0.9375rem); }
 .tile-pair.trio .tile { flex-direction: column; gap: 6px; min-height: 72px; padding: 10px 6px; font-size: var(--fs-15, 0.9375rem); }
 label.tile { cursor: pointer; }
 .am-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 4px 12px 4px 16px; border: 0; background: none; color: var(--text); text-align: left; font-size: var(--fs-17); font-weight: 560; }

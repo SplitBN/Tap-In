@@ -9,7 +9,7 @@ import { getLive, isRunning, sendMessage, setVoiceTurns, stop as stopLoop, subsc
 import { setChatFields } from '../agent/chats';
 import type { AIPart } from '../agent/types';
 import { speak, speakFast, transcribe } from './api';
-import { openMic, Player, type Mic } from './audio';
+import { openMic, playCue, Player, type Mic } from './audio';
 import { encodeWav, resample, speakableText, takeChunks, Vad, type VadEvent } from './vad';
 
 /** Rides on every user message of a call as a hidden context part (constant text: cache-friendly, not in the
@@ -158,14 +158,39 @@ export class VoiceCall {
     this.set({ state: 'ended' });
   }
 
+  /** Mute = "I'm done talking": what was said so far is finished and sent at once (no end-silence or hold wait), then
+   *  the mic stops listening. (It used to throw the unfinished utterance away, so muting right after speaking lost it.) */
   setMuted(m: boolean) {
-    this.muted = m;
-    if (this.mic) this.mic.track.enabled = !m;
-    this.vad.reset();
-    this.dropUtterance();
-    this.player.duck(false);
-    this.settle();
+    if (m && !this.muted) {
+      const evs = this.vad.flush(); // the open utterance, if the user was still mid-sentence
+      this.muted = true;
+      if (this.mic) this.mic.track.enabled = false;
+      clearInterval(this.frameTimer);
+      let ended = false;
+      for (const ev of evs) {
+        if (ev.type === 'end') { ended = true; void this.handleUtterance(ev); }
+        else if (ev.type === 'drop' && this.utt) for (const x of this.utt.segs.values()) x.ctl.abort();
+      }
+      if (!ended) {
+        if (evs.length) this.utt = null; // dropped: only a cough was open
+        if (this.holdTimer) { // a sentence waiting to see if the user goes on: they won't
+          clearTimeout(this.holdTimer); this.holdTimer = 0;
+          const t = this.carry; this.carry = '';
+          if (t) void this.sendUtterance(t);
+        } else if (this.carry && !this.utt) { const t = this.carry; this.carry = ''; void this.sendUtterance(t); }
+      }
+      this.player.duck(false);
+      this.settle();
+      return;
+    }
+    if (!m && this.muted) {
+      this.muted = false;
+      this.vad.reset();
+      if (this.mic) this.mic.track.enabled = true;
+      this.settle();
+    }
   }
+
 
   /** Photo from the shutter: goes with the next utterance. */
   addPhoto(p: AIPart) { this.photos = [...this.photos, p].slice(-3); this.set({ photos: this.photos.length }); }
@@ -299,7 +324,7 @@ export class VoiceCall {
     const utt = this.utt ?? { id: ++this.uttSeq, segs: new Map(), done: new Map() };
     this.utt = utt;
     const gen = this.dropGen;
-    this.t0 = performance.now() - this.vad.endSilenceMs; // when the voice stopped
+    this.t0 = performance.now() - (this.muted ? 0 : this.vad.endSilenceMs); // when the voice stopped (mute: just now)
     this.marks = { segments: utt.segs.size, tailSent: false };
     this.set({ state: 'transcribing' });
     // only the tail after the last segment is left, usually just the end-of-speech silence: then nothing is sent
@@ -333,7 +358,7 @@ export class VoiceCall {
     if (!full) { this.carry = ''; this.uttFrames = []; this.player.duck(false); return this.settle(); }
     // doesn't sound finished: give the user up to HOLD_MS of silence to go on (a new start merges, see onSamples)
     const silent = performance.now() - this.t0;
-    if (!SENTENCE_END.test(full) && silent < HOLD_MS) {
+    if (!this.muted && !SENTENCE_END.test(full) && silent < HOLD_MS) {
       this.carry = full;
       this.set({ you: full + '…' });
       this.holdTimer = window.setTimeout(() => { this.holdTimer = 0; const t = this.carry; this.carry = ''; if (t && !this.vad.isSpeaking) void this.sendUtterance(t); else this.carry = t; }, HOLD_MS - silent);
@@ -351,6 +376,7 @@ export class VoiceCall {
     if (this.uttFrames.length) parts.splice(1 + this.photos.length, 0, { type: 'text', text: `<context>${this.uttFrames.length} live camera frame${this.uttFrames.length > 1 ? 's' : ''} taken while the user spoke</context>` });
     this.photos = []; this.uttFrames = [];
     this.set({ you: text, agent: '', error: '', photos: 0, state: 'thinking' });
+    playCue(this.ctx);
     this.mark('send');
     this.firstChunk = true; this.lastText = ''; this.taken = 0;
     this.sending = true;
@@ -371,8 +397,8 @@ export class VoiceCall {
   /** Pick the resting state from what's going on. */
   private settle() {
     if (this.ended) return;
-    if (this.muted) return this.set({ state: 'muted' });
     if (this.player.busy) return this.set({ state: 'speaking' });
+    if (this.muted) return this.set({ state: (this.sending || isRunning(this.chatId)) ? 'thinking' : 'muted' });
     if (this.vad.isSpeaking) return this.set({ state: 'hearing' });
     if (this.sending || isRunning(this.chatId)) return this.set({ state: 'thinking' });
     this.set({ state: 'listening' });

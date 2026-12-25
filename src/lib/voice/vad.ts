@@ -72,6 +72,19 @@ export class Vad {
     this.segFrom = 0; this.segVoiced = 0; this.segIndex = 0; this.cut = null;
   }
 
+  /** End the utterance in progress now (mute = "I'm done talking"): the same end / drop event as at the end silence,
+   *  or nothing when nobody is talking. */
+  flush(): VadEvent[] {
+    if (!this.speaking) { this.reset(); return []; }
+    const voicedMs = this.voiced * this.frameMs;
+    const all = concat(this.rec, this.recLen);
+    const tail = concat(this.rec.slice(this.segFrom), -1);
+    const tailVoicedMs = this.segVoiced * this.frameMs;
+    const index = this.segIndex;
+    this.reset();
+    return [voicedMs < this.o.minVoicedMs ? { type: 'drop' } : { type: 'end', samples: all, voicedMs, tail, tailVoicedMs, index }];
+  }
+
   push(samples: Float32Array): VadEvent[] {
     const out: VadEvent[] = [];
     for (let i = 0; i < samples.length; i++) {

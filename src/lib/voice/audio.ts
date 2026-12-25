@@ -55,6 +55,23 @@ export async function openMic(ctx: AudioContext, onSamples: (s: Float32Array) =>
   };
 }
 
+/** A soft two-note "got it" (≈0.2 s) when the user's turn is taken: the wait for the reply starts with a sound
+ *  instead of dead air. Quiet enough not to trip the VAD through the speaker. */
+export function playCue(ctx: AudioContext) {
+  try {
+    const t = ctx.currentTime + 0.01;
+    for (const [f, at] of [[660, 0], [880, 0.09]] as const) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + at);
+      g.gain.linearRampToValueAtTime(0.06, t + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.12);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t + at); o.stop(t + at + 0.13);
+    }
+  } catch { /* audio unavailable */ }
+}
+
 // ---------------- playback queue ----------------
 type Item = { text: string; audio: Promise<SpokenAudio> };
 
