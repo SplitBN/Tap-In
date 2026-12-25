@@ -286,7 +286,7 @@ const MEAL_OPTS = MEALS.map((m) => ({ value: m.id, label: m.label }));
 const SERV: NumberSpec = { min: 1, max: 24, step: 1, decimals: 0, format: (n) => `${plural(n, 'serving', 'servings')}`, keyMax: 200 };
 const BASE_QTY: NumberSpec = { min: 5, max: 1000, step: 5, decimals: 1, keyMin: 0.1, keyMax: 5000 };
 const PORTION_QTY: NumberSpec = { min: 0.25, max: 10, step: 0.25, decimals: 2, keyMin: 0.01, keyMax: 100 };
-function MealPill({ meal, onChange }: { meal: Meal; onChange: (m: Meal) => void }) {
+export function MealPill({ meal, onChange }: { meal: Meal; onChange: (m: Meal) => void }) {
   const [open, setOpen] = useState(false);
   const m = MEALS.find((x) => x.id === meal)!;
   return (

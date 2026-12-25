@@ -59,7 +59,7 @@ export function VoiceCallButton({ chat }: { chat: Chat }) {
 }
 
 const STATUS: Record<CallState, string> = {
-  starting: 'Connecting…', listening: 'Listening', hearing: 'Hearing you…', transcribing: 'Got it…', thinking: 'Thinking…', speaking: 'Talk anytime to interrupt', muted: 'Muted', ended: 'Call ended',
+  starting: 'Connecting…', listening: 'Listening', hearing: 'Hearing you… mute to send now', transcribing: 'Got it…', thinking: 'Thinking…', speaking: 'Talk anytime to interrupt', muted: 'Muted', ended: 'Call ended',
 };
 
 function CallScreen({ call, onClose }: { call: VoiceCall; onClose: () => void }) {

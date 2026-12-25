@@ -94,5 +94,21 @@ const types = (evs) => evs.map((e) => e.type + (e.type === 'segment' ? `${e.inde
   check('stretch: fast enough (2 s of 48 kHz < 150 ms here)', ms < 150, `${ms.toFixed(0)} ms`);
 }
 
+// mute right after speaking ("I'm done"): flush ends the open utterance with all its audio, nothing is lost
+{
+  const vad = new Vad({ rate: RATE });
+  const a = audio([[200, 'quiet'], [1500, 'voice'], [100, 'quiet']]); // still inside the end silence
+  const evs = [];
+  for (let i = 0; i < a.length; i += 128) evs.push(...vad.push(a.subarray(i, i + 128)));
+  check('flush: no end before mute', !evs.some((e) => e.type === 'end'), types(evs));
+  const f = vad.flush();
+  check('flush: ends the utterance', f.length === 1 && f[0].type === 'end' && f[0].voicedMs >= 1400, JSON.stringify(f.map((e) => [e.type, e.voicedMs])));
+  check('flush: nothing open afterwards', !vad.isSpeaking && vad.flush().length === 0);
+  const v2 = new Vad({ rate: RATE });
+  const b = audio([[200, 'quiet'], [150, 'voice']]);
+  for (let i = 0; i < b.length; i += 128) v2.push(b.subarray(i, i + 128));
+  check('flush: a cough is dropped', v2.flush()[0]?.type === 'drop');
+}
+
 if (fails.length) { console.error(`check-voice: ${fails.length} failed\n  ${fails.join('\n  ')}`); process.exit(1); }
 console.log('check-voice: ok');

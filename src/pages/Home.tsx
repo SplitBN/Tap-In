@@ -24,7 +24,7 @@ import { useToday } from '../lib/today';
 import { workingSetCount } from '../lib/workoutStats';
 import { useChats } from '../lib/agent/chats';
 import { MorningCheck } from '../components/DayStatus';
-import { PhotoLogButton } from '../components/PhotoLog';
+import { DescribeLogSheet, PhotoLogButton } from '../components/PhotoLog';
 import { mealNow } from '../lib/meals';
 import { journalList } from '../api/journal';
 import { JournalSheet, journalRange } from './Journal';
@@ -241,7 +241,8 @@ function FoodWidget() {
   const today = useToday();
   const { goal, total, entries } = useDay(today);
   const agentOn = useSettings().features.agent !== false;
-  return (
+  const [describe, setDescribe] = useState(false);
+  return (<>
     <Widget role="food" icon="food" title="Food" wide onOpen={() => nav('/food')}
       action={<>
         {agentOn && (
@@ -249,6 +250,7 @@ function FoodWidget() {
             <Icon name="camera" size={18} />
           </PhotoLogButton>
         )}
+        {agentOn && <button className="icon-btn sm tint" aria-label="Describe what you ate to the assistant" onClick={() => setDescribe(true)}><Icon name="sparkle" size={18} /></button>}
         <button className="icon-btn sm tint" aria-label="Log food" onClick={() => nav('/food')}><Icon name="plus" size={18} /></button>
       </>}>
       {goal ? <Summary total={total} goal={goal} compact /> : (
@@ -258,7 +260,8 @@ function FoodWidget() {
         </button>
       )}
     </Widget>
-  );
+    {agentOn && <DescribeLogSheet open={describe} onClose={() => setDescribe(false)} meal={mealNow()} date={today} />}
+  </>);
 }
 
 function SuppWidget() {

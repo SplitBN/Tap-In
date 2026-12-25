@@ -132,12 +132,24 @@ export function SettingsPage() {
             }
           }} />
         </label>
-        {taps >= 5 && <ViewportRow />}
+        {taps >= 5 && <><ViewportRow /><VoiceDebugRow /></>}
         <div className="list-item"><span className="grow title">Sync</span><span className="muted num">{pending ? `${plural(pending, 'change', 'changes')} waiting` : 'Up to date'}</span></div>
       </div>
       <p className="faint t-13" style={{ margin: '8px 4px' }}>Everything is saved on this device right away and synced in the background when you’re signed in. Export a backup now and then anyway.</p>
       {/* app footer; tapping it 5 times shows the display diagnostics row (debugging the iOS Home Screen layout) */}
       <p className="faint t-13" style={{ textAlign: 'center', margin: '24px 0 0', userSelect: 'none', WebkitUserSelect: 'none' }} onClick={() => setTaps((n) => n + 1)}>Tap In</p>
+    </div>
+  );
+}
+
+/** Voice-call latency line on the call screen (stt · send · first text · first audio), to see where the wait goes. */
+function VoiceDebugRow() {
+  const read = () => { try { return localStorage.getItem('tapin:voicedebug') === '1'; } catch { return false; } };
+  const [on, setOn] = useState(read);
+  return (
+    <div className="list-item">
+      <span className="grow"><span className="title">Voice timings</span><span className="sub" style={{ display: 'block' }}>Shows where the wait goes during a call</span></span>
+      <span className="switch"><input type="checkbox" aria-label="Voice timings" checked={on} onChange={(e) => { try { localStorage.setItem('tapin:voicedebug', e.target.checked ? '1' : '0'); } catch { /* storage off */ } setOn(read()); }} /><span /></span>
     </div>
   );
 }

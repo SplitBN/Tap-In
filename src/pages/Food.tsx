@@ -7,7 +7,7 @@ import { toast } from '../components/Toast';
 import { ImportHint } from '../components/ImportHint';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
-import { PhotoLogButton } from '../components/PhotoLog';
+import { DescribeLogSheet, PhotoLogButton } from '../components/PhotoLog';
 import { useSettings } from '../db/settings';
 import { entriesDeleteMany } from '../api/food';
 import { DayStatusChip, MorningCheck } from '../components/DayStatus';
@@ -64,6 +64,7 @@ export function FoodPage() {
     await run(entriesDeleteMany, { ids }); endSelect();
     toast(`${ids.length} deleted`, async () => { for (const id of ids) await run(recordsRestore, { table: 'entries', id }); });
   };
+  const [describe, setDescribe] = useState(false);
   const log = (tab: Tab) => { setShortcuts(false); setAdding({ meal: mealNow(), tab }); };
 
   const label = date === today ? 'Today' : date === shiftDate(today, -1) ? 'Yesterday'
@@ -160,7 +161,7 @@ export function FoodPage() {
 
       <Sheet open={shortcuts} onClose={() => setShortcuts(false)} title="Log food">
         <div className="am">
-          <div className={'tile-pair' + (agentOn ? ' trio' : '')}>
+          <div className={'tile-pair' + (agentOn ? ' quad' : '')}>
             <button className="tile pressable" onClick={() => log('search')}><Icon name="search" size={22} /><span>Search</span></button>
             <button className="tile pressable" onClick={() => log('scan')}><Icon name="barcode" size={22} /><span>Scan</span></button>
             {agentOn && (
@@ -168,6 +169,7 @@ export function FoodPage() {
                 <Icon name="camera" size={22} /><span>Photo</span>
               </PhotoLogButton>
             )}
+            {agentOn && <button className="tile pressable" aria-label="Describe what you ate to the assistant" onClick={() => { setShortcuts(false); setDescribe(true); }}><Icon name="sparkle" size={22} /><span>Describe</span></button>}
           </div>
           <div className="group">
             <button className="am-row pressable" onClick={() => log('quick')}><Icon name="bolt" /><span className="grow">Quick add<span className="am-sub">Calories and macros only</span></span></button>
@@ -179,6 +181,8 @@ export function FoodPage() {
           </nav>
         </div>
       </Sheet>
+
+      <DescribeLogSheet open={describe} onClose={() => setDescribe(false)} meal={mealNow()} date={date} />
 
       <Sheet open={menu} onClose={() => setMenu(false)} title="Food">
         <div className="am">
